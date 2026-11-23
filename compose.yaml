@@ -1,6 +1,6 @@
 services:
   web:
-    build: .
+    build: ./frontend
     ports:
       - "127.0.0.1:${ZENDO_PORT:-8080}:8080"
     depends_on:
