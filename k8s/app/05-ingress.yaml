@@ -1,0 +1,52 @@
+# Lab 5: HTTPS und Header-Middleware. Beide Pfade durchlaufen zwingend die WAF.
+# Kein StripPrefix: FastAPI erwartet die bestehenden /api/...-Pfade. / führt über Nginx.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: zendo
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: security-headers
+    app.kubernetes.io/version: 1.0.0
+    tier: edge
+spec:
+  headers:
+    contentTypeNosniff: true
+    frameDeny: true
+    referrerPolicy: same-origin
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zendo
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: zendo
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: 'true'
+    traefik.ingress.kubernetes.io/router.middlewares: zendo-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts:
+    - zendo.local
+    secretName: zendo-tls
+  rules:
+  - host: zendo.local
+    http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend: &id001
+          service:
+            name: waf
+            port:
+              number: 8080
+      - path: /
+        pathType: Prefix
+        backend: *id001

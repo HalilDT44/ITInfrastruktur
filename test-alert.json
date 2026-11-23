@@ -1,0 +1,12 @@
+[
+  {
+    "labels": {
+      "alertname": "ZendoTestAlarm",
+      "severity": "warning",
+      "service": "zendo"
+    },
+    "annotations": {
+      "summary": "Manueller Test der Alarmierung"
+    }
+  }
+]

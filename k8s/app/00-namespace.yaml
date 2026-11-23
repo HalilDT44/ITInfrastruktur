@@ -1,0 +1,20 @@
+# Lab 2: Anwendung und Monitoring sind getrennt. Namen bleiben bei der Migration erhalten.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zendo
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: zendo
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: monitoring
+    app.kubernetes.io/version: 1.0.0
+    tier: ops

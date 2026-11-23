@@ -1,0 +1,29 @@
+# Backend: 65 % von 250m CPU-Request = etwa 162.5m je Pod.
+# Metrics Server erforderlich. 180 s Stabilisierung verhindert hektisches Herunterskalieren.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: api
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 65
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 180

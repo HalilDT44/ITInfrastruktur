@@ -1,0 +1,292 @@
+# Lab 4: Default-deny eingehend; explizite Freigaben für Traefik, App und Monitoring.
+# App-Egress nur zu DNS und jeweiligem Folgedienst. DB nur von API und Backup erreichbar.
+# Netzwerkisolation benötigt aktiven NetworkPolicy-Controller; Labels sind keine Authentifizierung.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: default-deny
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-waf
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: ingress-waf
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: waf
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: waf-web
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: waf-web
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: waf
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-api
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: web-api
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: web
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-db
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: api-db
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: api
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: backup
+    ports:
+    - protocol: TCP
+      port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: waf-egress
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: waf-egress
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: waf
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: web
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-egress
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: web-egress
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: api
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-egress
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: api-egress
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: db
+    ports:
+    - protocol: TCP
+      port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-egress
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: db-egress
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-egress
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: backup-egress
+    app.kubernetes.io/version: 1.0.0
+    tier: ops
+  namespace: zendo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: backup
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: db
+    ports:
+    - protocol: TCP
+      port: 5432
