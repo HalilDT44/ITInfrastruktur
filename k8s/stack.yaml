@@ -11,7 +11,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "platform"
         }
       }
     },
@@ -24,7 +24,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "monitoring",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         }
       }
     },
@@ -37,7 +37,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "app-config",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
@@ -57,7 +57,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web-config",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
@@ -74,7 +74,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "db-data",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
@@ -98,7 +98,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "backups",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
@@ -157,7 +157,7 @@
                 "ports": [
                   {
                     "containerPort": 5432,
-                    "name": "http"
+                    "name": "postgres"
                   }
                 ],
                 "resources": {
@@ -279,17 +279,18 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "db",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "db"
+          "app.kubernetes.io/name": "db",
+          "tier": "data"
         },
         "ports": [
           {
-            "name": "http",
+            "name": "postgres",
             "port": 5432,
             "targetPort": 5432
           }
@@ -446,6 +447,39 @@
                   }
                 }
               }
+            ],
+            "initContainers": [
+              {
+                "name": "wait-for-db",
+                "image": "postgres:17-alpine",
+                "imagePullPolicy": "IfNotPresent",
+                "command": [
+                  "sh",
+                  "-c",
+                  "until pg_isready -h db -p 5432 -U zendo -d zendo; do echo \"warte auf db\"; sleep 2; done"
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "10m",
+                    "memory": "16Mi"
+                  },
+                  "limits": {
+                    "cpu": "100m",
+                    "memory": "64Mi"
+                  }
+                },
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 10001,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
             ]
           }
         },
@@ -468,13 +502,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "api",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "api"
+          "app.kubernetes.io/name": "api",
+          "tier": "backend"
         },
         "ports": [
           {
@@ -628,13 +663,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "web"
+          "app.kubernetes.io/name": "web",
+          "tier": "frontend"
         },
         "ports": [
           {
@@ -654,7 +690,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf-config",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
@@ -702,7 +738,7 @@
             "containers": [
               {
                 "name": "waf",
-                "image": "owasp/modsecurity-crs:nginx",
+                "image": "owasp/modsecurity-crs:4.31.0-nginx-202611280911",
                 "imagePullPolicy": "IfNotPresent",
                 "ports": [
                   {
@@ -837,13 +873,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "waf"
+          "app.kubernetes.io/name": "waf",
+          "tier": "edge"
         },
         "ports": [
           {
@@ -863,7 +900,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "api",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
@@ -871,7 +908,8 @@
         "minAvailable": 1,
         "selector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "api"
+            "app.kubernetes.io/name": "api",
+            "tier": "backend"
           }
         }
       }
@@ -885,7 +923,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "api",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
@@ -925,7 +963,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
@@ -933,7 +971,8 @@
         "minAvailable": 1,
         "selector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/name": "web",
+            "tier": "frontend"
           }
         }
       }
@@ -947,7 +986,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
@@ -987,7 +1026,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
@@ -995,7 +1034,8 @@
         "minAvailable": 1,
         "selector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "waf"
+            "app.kubernetes.io/name": "waf",
+            "tier": "edge"
           }
         }
       }
@@ -1009,7 +1049,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
@@ -1049,7 +1089,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo",
         "annotations": {
@@ -1099,7 +1139,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "default-deny",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "platform"
         },
         "namespace": "zendo"
       },
@@ -1119,7 +1159,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "default-deny",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "platform"
         },
         "namespace": "monitoring"
       },
@@ -1139,14 +1179,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "ingress-waf",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "waf"
+            "app.kubernetes.io/name": "waf",
+            "tier": "edge"
           }
         },
         "policyTypes": [
@@ -1187,14 +1228,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf-web",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/name": "web",
+            "tier": "frontend"
           }
         },
         "policyTypes": [
@@ -1206,7 +1248,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "waf"
+                    "app.kubernetes.io/name": "waf",
+                    "tier": "edge"
                   }
                 }
               }
@@ -1230,14 +1273,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web-api",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "api"
+            "app.kubernetes.io/name": "api",
+            "tier": "backend"
           }
         },
         "policyTypes": [
@@ -1249,14 +1293,16 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "web"
+                    "app.kubernetes.io/name": "web",
+                    "tier": "frontend"
                   }
                 }
               },
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "prometheus"
+                    "app.kubernetes.io/name": "prometheus",
+                    "tier": "monitoring"
                   }
                 },
                 "namespaceSelector": {
@@ -1285,14 +1331,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "api-db",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "db"
+            "app.kubernetes.io/name": "db",
+            "tier": "data"
           }
         },
         "policyTypes": [
@@ -1304,14 +1351,16 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "api"
+                    "app.kubernetes.io/name": "api",
+                    "tier": "backend"
                   }
                 }
               },
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "backup"
+                    "app.kubernetes.io/name": "backup",
+                    "tier": "data"
                   }
                 }
               }
@@ -1335,14 +1384,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "waf-egress",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "edge"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "waf"
+            "app.kubernetes.io/name": "waf",
+            "tier": "edge"
           }
         },
         "policyTypes": [
@@ -1375,7 +1425,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "web"
+                    "app.kubernetes.io/name": "web",
+                    "tier": "frontend"
                   }
                 }
               }
@@ -1399,14 +1450,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "web-egress",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "frontend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/name": "web",
+            "tier": "frontend"
           }
         },
         "policyTypes": [
@@ -1439,7 +1491,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "api"
+                    "app.kubernetes.io/name": "api",
+                    "tier": "backend"
                   }
                 }
               }
@@ -1463,14 +1516,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "api-egress",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "backend"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "api"
+            "app.kubernetes.io/name": "api",
+            "tier": "backend"
           }
         },
         "policyTypes": [
@@ -1503,7 +1557,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "db"
+                    "app.kubernetes.io/name": "db",
+                    "tier": "data"
                   }
                 }
               }
@@ -1527,14 +1582,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "db-egress",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "db"
+            "app.kubernetes.io/name": "db",
+            "tier": "data"
           }
         },
         "policyTypes": [
@@ -1574,14 +1630,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "backup-egress",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "backup"
+            "app.kubernetes.io/name": "backup",
+            "tier": "data"
           }
         },
         "policyTypes": [
@@ -1614,7 +1671,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "db"
+                    "app.kubernetes.io/name": "db",
+                    "tier": "data"
                   }
                 }
               }
@@ -1638,7 +1696,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "backup",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "data"
         },
         "namespace": "zendo"
       },
@@ -1737,7 +1795,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "prometheus-data",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -1761,7 +1819,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "grafana-data",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -1785,7 +1843,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "alertmanager-data",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -1809,7 +1867,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "prometheus",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       }
@@ -1823,7 +1881,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo-monitoring",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         }
       },
       "rules": [
@@ -1864,7 +1922,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo-monitoring",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         }
       },
       "roleRef": {
@@ -1889,13 +1947,13 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "prometheus-config",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "data": {
         "prometheus.json": "{\"global\": {\"scrape_interval\": \"15s\", \"evaluation_interval\": \"15s\"}, \"rule_files\": [\"/etc/prometheus/rules.json\"], \"alerting\": {\"alertmanagers\": [{\"static_configs\": [{\"targets\": [\"alertmanager:9093\"]}]}]}, \"scrape_configs\": [{\"job_name\": \"api\", \"kubernetes_sd_configs\": [{\"role\": \"pod\", \"namespaces\": {\"names\": [\"zendo\"]}}], \"relabel_configs\": [{\"source_labels\": [\"__meta_kubernetes_pod_label_app_kubernetes_io_name\"], \"regex\": \"api\", \"action\": \"keep\"}, {\"source_labels\": [\"__meta_kubernetes_pod_container_port_number\"], \"regex\": \"8000\", \"action\": \"keep\"}, {\"source_labels\": [\"__meta_kubernetes_pod_name\"], \"target_label\": \"pod\"}]}, {\"job_name\": \"kube-state-metrics\", \"static_configs\": [{\"targets\": [\"kube-state-metrics:8080\"]}]}, {\"job_name\": \"cadvisor\", \"scheme\": \"https\", \"authorization\": {\"credentials_file\": \"/var/run/secrets/kubernetes.io/serviceaccount/token\"}, \"tls_config\": {\"ca_file\": \"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt\"}, \"kubernetes_sd_configs\": [{\"role\": \"node\"}], \"relabel_configs\": [{\"target_label\": \"__address__\", \"replacement\": \"kubernetes.default.svc:443\"}, {\"source_labels\": [\"__meta_kubernetes_node_name\"], \"target_label\": \"__metrics_path__\", \"replacement\": \"/api/v1/nodes/$1/proxy/metrics/cadvisor\"}]}, {\"job_name\": \"traefik\", \"kubernetes_sd_configs\": [{\"role\": \"pod\", \"namespaces\": {\"names\": [\"kube-system\"]}}], \"relabel_configs\": [{\"source_labels\": [\"__meta_kubernetes_pod_label_app_kubernetes_io_name\"], \"regex\": \"traefik\", \"action\": \"keep\"}, {\"source_labels\": [\"__meta_kubernetes_pod_container_port_name\"], \"regex\": \"metrics\", \"action\": \"keep\"}]}]}",
-        "rules.json": "{\"groups\": [{\"name\": \"zendo\", \"rules\": [{\"alert\": \"BackendUnavailable\", \"expr\": \"sum(up{job=\\\"api\\\"}) == 0 or absent(up{job=\\\"api\\\"})\", \"for\": \"30s\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"BackendUnavailable \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"DatabaseUnavailable\", \"expr\": \"min(zendo_database_up) == 0 or kube_statefulset_status_replicas_ready{namespace=\\\"zendo\\\",statefulset=\\\"db\\\"} == 0\", \"for\": \"30s\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"DatabaseUnavailable \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"PodNotReady\", \"expr\": \"kube_pod_status_ready{namespace=~\\\"zendo|monitoring\\\",condition=\\\"true\\\"} == 0\", \"for\": \"1m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"PodNotReady \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ContainerRestart\", \"expr\": \"increase(kube_pod_container_status_restarts_total{namespace=~\\\"zendo|monitoring\\\"}[5m]) > 0\", \"for\": \"0s\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ContainerRestart \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ReplicasMissing\", \"expr\": \"kube_deployment_status_replicas_available{namespace=~\\\"zendo|monitoring\\\"} < kube_deployment_spec_replicas{namespace=~\\\"zendo|monitoring\\\"}\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"ReplicasMissing \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ContainerMemoryLimit\", \"expr\": \"container_memory_working_set_bytes{namespace=~\\\"zendo|monitoring\\\",container!=\\\"\\\"} / on(namespace,pod,container) group_left kube_pod_container_resource_limits{resource=\\\"memory\\\",namespace=~\\\"zendo|monitoring\\\"} > 0.9\", \"for\": \"1m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ContainerMemoryLimit \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"MemoryHigh\", \"expr\": \"container_memory_working_set_bytes{namespace=\\\"zendo\\\",container=\\\"api\\\"} > 450000000\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"MemoryHigh \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"CPUHigh\", \"expr\": \"sum by(pod)(rate(container_cpu_usage_seconds_total{namespace=\\\"zendo\\\",container=\\\"api\\\"}[2m])) > 1.4\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"CPUHigh \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ReportSlow\", \"expr\": \"histogram_quantile(0.95,sum by(le)(rate(zendo_request_seconds_bucket{route=\\\"/api/reports/generate\\\"}[5m]))) > 5\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ReportSlow \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"BackupFailed\", \"expr\": \"kube_job_status_failed{namespace=\\\"zendo\\\"} > 0\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"BackupFailed \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"IngressErrors\", \"expr\": \"sum(rate(traefik_service_requests_total{code=~\\\"5..\\\"}[5m])) / clamp_min(sum(rate(traefik_service_requests_total[5m])),1) > 0.05\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"IngressErrors \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}]}]}"
+        "rules.json": "{\"groups\": [{\"name\": \"zendo\", \"rules\": [{\"alert\": \"BackendUnavailable\", \"expr\": \"sum(up{job=\\\"api\\\"}) == 0 or absent(up{job=\\\"api\\\"})\", \"for\": \"30s\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"BackendUnavailable \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"DatabaseUnavailable\", \"expr\": \"min(zendo_database_up) == 0 or kube_statefulset_status_replicas_ready{namespace=\\\"zendo\\\",statefulset=\\\"db\\\"} == 0\", \"for\": \"30s\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"DatabaseUnavailable \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"PodNotReady\", \"expr\": \"(kube_pod_status_ready{namespace=~\\\"zendo|monitoring\\\",condition=\\\"true\\\"} == 0) and on(namespace,pod) (kube_pod_status_phase{phase=\\\"Running\\\"} == 1)\", \"for\": \"1m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"PodNotReady \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ContainerRestart\", \"expr\": \"increase(kube_pod_container_status_restarts_total{namespace=~\\\"zendo|monitoring\\\"}[5m]) > 0\", \"for\": \"0s\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ContainerRestart \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ReplicasMissing\", \"expr\": \"kube_deployment_status_replicas_available{namespace=~\\\"zendo|monitoring\\\"} < kube_deployment_spec_replicas{namespace=~\\\"zendo|monitoring\\\"}\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"ReplicasMissing \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ContainerMemoryLimit\", \"expr\": \"container_memory_working_set_bytes{namespace=~\\\"zendo|monitoring\\\",container!=\\\"\\\"} / on(namespace,pod,container) group_left kube_pod_container_resource_limits{resource=\\\"memory\\\",namespace=~\\\"zendo|monitoring\\\"} > 0.9\", \"for\": \"1m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ContainerMemoryLimit \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"MemoryHigh\", \"expr\": \"container_memory_working_set_bytes{namespace=\\\"zendo\\\",container=\\\"api\\\"} > 450000000\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"MemoryHigh \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"CPUHigh\", \"expr\": \"sum by(pod)(rate(container_cpu_usage_seconds_total{namespace=\\\"zendo\\\",container=\\\"api\\\"}[2m])) > 1.4\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"CPUHigh \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"ReportSlow\", \"expr\": \"histogram_quantile(0.95,sum by(le)(rate(zendo_request_seconds_bucket{route=\\\"/api/reports/generate\\\"}[5m]))) > 5\", \"for\": \"2m\", \"labels\": {\"severity\": \"warning\"}, \"annotations\": {\"summary\": \"ReportSlow \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"BackupFailed\", \"expr\": \"kube_job_status_failed{namespace=\\\"zendo\\\"} > 0\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"BackupFailed \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}, {\"alert\": \"IngressErrors\", \"expr\": \"sum(rate(traefik_service_requests_total{code=~\\\"5..\\\"}[5m])) / clamp_min(sum(rate(traefik_service_requests_total[5m])),1) > 0.05\", \"for\": \"1m\", \"labels\": {\"severity\": \"critical\"}, \"annotations\": {\"summary\": \"IngressErrors \\u2013 Zendo Infrastruktur pr\\u00fcfen\"}}]}]}"
       }
     },
     {
@@ -1907,7 +1965,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "prometheus",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -1924,7 +1982,7 @@
               "app.kubernetes.io/part-of": "zendo",
               "app.kubernetes.io/name": "prometheus",
               "app.kubernetes.io/version": "1.0.0",
-              "tier": "ops"
+              "tier": "monitoring"
             }
           },
           "spec": {
@@ -2041,13 +2099,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "prometheus",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "prometheus"
+          "app.kubernetes.io/name": "prometheus",
+          "tier": "monitoring"
         },
         "ports": [
           {
@@ -2067,7 +2126,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "grafana-config",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2085,7 +2144,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "grafana-dashboard",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2102,7 +2161,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "grafana",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2119,7 +2178,7 @@
               "app.kubernetes.io/part-of": "zendo",
               "app.kubernetes.io/name": "grafana",
               "app.kubernetes.io/version": "1.0.0",
-              "tier": "ops"
+              "tier": "monitoring"
             }
           },
           "spec": {
@@ -2265,13 +2324,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "grafana",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "grafana"
+          "app.kubernetes.io/name": "grafana",
+          "tier": "monitoring"
         },
         "ports": [
           {
@@ -2291,7 +2351,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "alertmanager",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2308,7 +2368,7 @@
               "app.kubernetes.io/part-of": "zendo",
               "app.kubernetes.io/name": "alertmanager",
               "app.kubernetes.io/version": "1.0.0",
-              "tier": "ops"
+              "tier": "monitoring"
             }
           },
           "spec": {
@@ -2425,13 +2485,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "alertmanager",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "alertmanager"
+          "app.kubernetes.io/name": "alertmanager",
+          "tier": "monitoring"
         },
         "ports": [
           {
@@ -2451,7 +2512,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "notifier-code",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2468,7 +2529,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "notifier",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2485,7 +2546,7 @@
               "app.kubernetes.io/part-of": "zendo",
               "app.kubernetes.io/name": "notifier",
               "app.kubernetes.io/version": "1.0.0",
-              "tier": "ops"
+              "tier": "monitoring"
             }
           },
           "spec": {
@@ -2594,13 +2655,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "notifier",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "notifier"
+          "app.kubernetes.io/name": "notifier",
+          "tier": "monitoring"
         },
         "ports": [
           {
@@ -2620,7 +2682,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "kube-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       }
@@ -2634,7 +2696,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         }
       },
       "rules": [
@@ -2690,7 +2752,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "zendo-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         }
       },
       "roleRef": {
@@ -2715,7 +2777,7 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "kube-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
@@ -2732,7 +2794,7 @@
               "app.kubernetes.io/part-of": "zendo",
               "app.kubernetes.io/name": "kube-state-metrics",
               "app.kubernetes.io/version": "1.0.0",
-              "tier": "ops"
+              "tier": "monitoring"
             }
           },
           "spec": {
@@ -2831,13 +2893,14 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "kube-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "selector": {
-          "app.kubernetes.io/name": "kube-state-metrics"
+          "app.kubernetes.io/name": "kube-state-metrics",
+          "tier": "monitoring"
         },
         "ports": [
           {
@@ -2857,14 +2920,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "allow-prometheus",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "prometheus"
+            "app.kubernetes.io/name": "prometheus",
+            "tier": "monitoring"
           }
         },
         "policyTypes": [
@@ -2876,7 +2940,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "grafana"
+                    "app.kubernetes.io/name": "grafana",
+                    "tier": "monitoring"
                   }
                 }
               }
@@ -2900,14 +2965,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "allow-alertmanager",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "alertmanager"
+            "app.kubernetes.io/name": "alertmanager",
+            "tier": "monitoring"
           }
         },
         "policyTypes": [
@@ -2919,7 +2985,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "prometheus"
+                    "app.kubernetes.io/name": "prometheus",
+                    "tier": "monitoring"
                   }
                 }
               }
@@ -2943,14 +3010,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "allow-notifier",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "notifier"
+            "app.kubernetes.io/name": "notifier",
+            "tier": "monitoring"
           }
         },
         "policyTypes": [
@@ -2962,7 +3030,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "alertmanager"
+                    "app.kubernetes.io/name": "alertmanager",
+                    "tier": "monitoring"
                   }
                 }
               }
@@ -2986,14 +3055,15 @@
           "app.kubernetes.io/part-of": "zendo",
           "app.kubernetes.io/name": "allow-kube-state-metrics",
           "app.kubernetes.io/version": "1.0.0",
-          "tier": "ops"
+          "tier": "monitoring"
         },
         "namespace": "monitoring"
       },
       "spec": {
         "podSelector": {
           "matchLabels": {
-            "app.kubernetes.io/name": "kube-state-metrics"
+            "app.kubernetes.io/name": "kube-state-metrics",
+            "tier": "monitoring"
           }
         },
         "policyTypes": [
@@ -3005,7 +3075,8 @@
               {
                 "podSelector": {
                   "matchLabels": {
-                    "app.kubernetes.io/name": "prometheus"
+                    "app.kubernetes.io/name": "prometheus",
+                    "tier": "monitoring"
                   }
                 }
               }

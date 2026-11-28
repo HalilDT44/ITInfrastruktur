@@ -41,7 +41,7 @@ kubectl config current-context
 python scripts/setup.py --kubernetes --registry ghcr.io/GRUPPE --domain zendo.local
 ```
 
-Die Registry muss öffentlich lesbar sein oder clusterseitig ImagePullSecrets erhalten. Das Setup arbeitet im angezeigten **aktuellen kubectl-Kontext**. Es erzeugt zufällige Passwörter in `.secrets/`, legt Secrets einschließlich TLS an und wendet alle Ressourcen deklarativ an. Tabellen werden vom Backend automatisch und wiederholbar initialisiert. Für nachfolgende Änderungen kann nach der Secret-Initialisierung `kubectl apply -f k8s/` verwendet werden; bei Registry-/Domain-Abweichungen erneut das Setup ausführen, da dieses die ausgelieferte Basis im Speicher anpasst.
+Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public* stellen) oder clusterseitig ImagePullSecrets erhalten. Das Setup arbeitet im angezeigten **aktuellen kubectl-Kontext**. Es erzeugt zufällige Passwörter in `.secrets/`, legt Secrets einschließlich TLS an und wendet alle Ressourcen deklarativ an. Tabellen werden vom Backend automatisch und wiederholbar initialisiert. Registry und Domain schreibt das Setup über `scripts/generate_infra.py --registry … --domain …` direkt in `k8s/stack.yaml`. Nach der Secret-Initialisierung startet daher auch ein einfaches `kubectl apply -f k8s/` den gesamten Stack mit denselben Images und demselben Host.
 
 Für einen lokalen k3d-Testcluster ohne Registry:
 
@@ -52,7 +52,9 @@ python scripts/setup.py --kubernetes --local-k3d zendo-lab --domain zendo.local
 
 DNS bzw. hosts-Datei: `zendo.local` auf die erreichbare Ingress-IP setzen (lokal 127.0.0.1). **Gruppencluster: https://zendo.local**, lokaler k3d-Port: **https://zendo.local:8443**. Das selbstsignierte Zertifikat im Browser akzeptieren oder der lokalen CA-Vertrauensliste hinzufügen. Ingress ist ausschließlich am TLS-EntryPoint erreichbar; interne Dienste verwenden ClusterIP. Health-URL: **https://zendo.local/api/health** (lokal Port 8443).
 
-Die YAML-Datei enthält JSON-Syntax, eine gültige YAML-Teilmenge. Quelle: `scripts/generate_infra.py`; `python scripts/generate_infra.py` regeneriert sie. Konfigurationen liegen in ConfigMaps; Kennwörter, TLS-Key und externe Webhook-URL in Secrets. `.secrets/` wird nicht versioniert. Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: Secrets nicht unabhängig von den Daten neu generieren.
+Die YAML-Datei enthält JSON-Syntax, eine gültige YAML-Teilmenge. Quelle: `scripts/generate_infra.py`; `python scripts/generate_infra.py [--registry ghcr.io/GRUPPE] [--domain zendo.local]` regeneriert sie, `python tests/validate_manifests.py` prüft sie.
+
+**Labeling-Schema:** Jede Ressource trägt `app.kubernetes.io/part-of=zendo`, `app.kubernetes.io/name=<komponente>`, `app.kubernetes.io/version` und `tier` ∈ {`edge` (WAF, Ingress, TLS), `frontend`, `backend`, `data` (DB, Backup, PVCs), `monitoring`, `platform` (Namespace, Default-Deny)}. Services, PodDisruptionBudgets und NetworkPolicies selektieren einheitlich über `app.kubernetes.io/name` + `tier`. Die Deployment-Selektoren bleiben bei `app.kubernetes.io/name`, weil Kubernetes sie nachträglich nicht ändern lässt. Konfigurationen liegen in ConfigMaps; Kennwörter, TLS-Key und externe Webhook-URL in Secrets. `.secrets/` wird nicht versioniert. Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: Secrets nicht unabhängig von den Daten neu generieren.
 
 ## Endpunkte
 
@@ -79,7 +81,7 @@ flowchart TB
   Client[Client HTTPS] --> T["kube-system: Traefik / websecure"]
   subgraph app[Namespace zendo]
     I["Ingress zendo: / → waf:8080\nSecret zendo-tls"] --> WS["ClusterIP waf:8080"]
-    WS --> W["Deployment waf ×2\nowasp/modsecurity-crs:nginx"]
+    WS --> W["Deployment waf ×2\nowasp/modsecurity-crs:4.31.0-nginx-202611280911"]
     W --> FS["ClusterIP web:8080"] --> F["Deployment web ×2\nzendo-web:1.0.0"]
     F --> AS["ClusterIP api:8000"] --> A["Deployment api ×2\nzendo-api:1.0.0"]
     A --> DS["ClusterIP db:5432"] --> D["StatefulSet db ×1\npostgres:17-alpine"]
@@ -131,7 +133,7 @@ flowchart LR
   P[Prometheus + kube-state-metrics] -->|Ausfall / Restart / Limits| AM[Alertmanager → Notifier oder externer Webhook]
 ```
 
-Kubernetes garantiert keine starre Startreihenfolge: DB-Initialisierung erfolgt im DB-Container, die API wartet mit Wiederholungen auf die DB und wird erst nach erfolgreicher Initialisierung bereit. Nginx behält bei API-Ausfall die statische Oberfläche erreichbar; fehlgeschlagene API-Requests werden sichtbar gemeldet. Startup-Probe gewährt der API Initialisierungszeit. Readiness nimmt einen Pod aus dem Load Balancing; Liveness startet einen hängenden Prozess neu. DB-Liveness prüft den Prozess mit pg_isready, DB-Readiness führt authentifiziert SQL aus. Web-Liveness liefert einen Prozessstatus, Readiness prüft index.html. Monitoring nutzt jeweils Health- und Ready-Endpunkte; Grafana TCP vs. DB-Health.
+Start-Reihenfolge DB → API → Web → WAF: Der initContainer `wait-for-db` im API-Pod blockiert per `pg_isready`, bis PostgreSQL Verbindungen annimmt. Danach legt die API die Tabellen an und wird erst nach erfolgreicher Initialisierung *ready*. Web und WAF erhalten über ihre Services nur bereite Pods. Spätere DB-Neustarts fängt die Wiederholungsschleife im Backend ab. Nginx behält bei API-Ausfall die statische Oberfläche erreichbar; fehlgeschlagene API-Requests werden sichtbar gemeldet. Startup-Probe gewährt der API Initialisierungszeit. Readiness nimmt einen Pod aus dem Load Balancing; Liveness startet einen hängenden Prozess neu. DB-Liveness prüft den Prozess mit pg_isready, DB-Readiness führt authentifiziert SQL aus. Web-Liveness liefert einen Prozessstatus, Readiness prüft index.html. Monitoring nutzt jeweils Health- und Ready-Endpunkte; Grafana TCP vs. DB-Health.
 
 ## Monitoring und Alarmierung
 
@@ -147,7 +149,7 @@ Das Dashboard **Zendo Infrastruktur** und der Prometheus-Datasource werden autom
 | Metrik | Quelle | Schwellwert / Aktion |
 |---|---|---|
 | Backend / DB verfügbar | up / zendo_database_up | 30 s ausgefallen → kritisch |
-| Pod Ready | kube-state-metrics | 1 min nicht bereit → Warnung |
+| Pod Ready | kube-state-metrics | laufender Pod 1 min nicht bereit → Warnung (abgeschlossene Job-Pods ausgenommen) |
 | Container-Neustarts | kube-state-metrics | Zunahme innerhalb 5 min → Warnung |
 | Verfügbare vs. Soll-Replicas | kube-state-metrics | Differenz 1 min → kritisch |
 | API CPU | cAdvisor | > 1,4 Kerne für 2 min → Warnung; HPA ab 65 % des Requests |
@@ -179,6 +181,8 @@ Backups laufen alle 6 Stunden als CronJob mit pg_dump -Fc, atomarem Umbenennen u
 Integrationstest: `python tests/integration.py https://zendo.local` (lokal mit :8443). Er schreibt normale Dateneingänge, erhält vorhandene Workspace-Inhalte und prüft Konflikte, 10 parallele 5-MiB-Requests und echte PDF-Antworten mit Mindestlaufzeit.
 
 Mit Docker: `./scripts/load-matrix.ps1 -BaseUrl https://zendo.local`. Die großen Bodies werden von einem speichersparenden Python-Streaming-Generator gesendet, die übrigen Fälle mit k6. Die Matrix deckt alle Web-/Daten-Endpunkte aus der Bewertung ab: 10/0 s, 100/1 s, 1000/5 s, Web zusätzlich 1000/1 s und 1000/min für 10 min. Große Bodies sind jeweils 5 MiB; der strenge Test verlangt HTTP 200 auch bei 1000 Requests (damit zugleich strenger als der Fall, der 429 erlaubt). Rohdaten stehen unter artifacts/load. Host, Netzwerk und Lastgenerator müssen >5 GiB pro großem Test übertragen können; Timeouts und Ressourcen entsprechend auf Basis von Messungen dimensionieren.
+
+> **Wichtig vor den 1000 × 5-MiB-Tests:** Ohne diesen Schritt können die zwei Standard-WAF-Pods beim Kaltstart an ihr Speicherlimit stoßen.
 
 Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/high-load.yaml` ausführen und acht bereite WAF-Pods abwarten (`kubectl -n zendo rollout status deployment/waf`). HPA reagiert nicht innerhalb eines 5-Sekunden-Bursts; ohne vorbereitete Kapazität kann der Kaltstart die WAF-Speicherlimits überschreiten. Nach dem Test mit dem regulären Setup die normalen HPA-Grenzen wiederherstellen. Das binäre, ausschließlich gehashte Ingestion-Format wird auf `/api/submissions` von der WAF nur anhand der Header geprüft; Request-Body-Prüfung ist dort zur Streaming-Unterstützung gezielt deaktiviert. Die vollständigen CRS-Inhaltsregeln bleiben auf Workspace, Berichten und übrigen Routen aktiv.
 
