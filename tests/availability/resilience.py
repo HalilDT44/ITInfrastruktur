@@ -1,7 +1,7 @@
 """Destructive tests for the isolated zendo-validation lab only; restores replicas."""
 import json, os, socket, ssl, subprocess, threading, time, urllib.request, urllib.error
 from pathlib import Path
-root=Path(__file__).resolve().parents[1]
+root=Path(__file__).resolve().parents[2]
 def k(*args):return subprocess.check_output(['kubectl',*args],text=True).strip()
 if k('config','current-context')!='k3d-zendo-validation':raise SystemExit('Only permitted on isolated k3d-zendo-validation context.')
 original=socket.getaddrinfo
@@ -45,9 +45,7 @@ t=threading.Thread(target=traffic);t.start()
 pod=json.loads(k('-n','zendo','get','pods','-l','app.kubernetes.io/name=web','-o','json'))['items'][0]['metadata']['name']
 k('-n','zendo','delete','pod',pod,'--wait=false');time.sleep(20);stop=True;t.join()
 results['frontend_pod_loss']={'requests':len(codes),'failed':sum(c!=200 for c in codes)}
-stack=json.loads((root/'k8s/stack.yaml').read_text())
-hpa=next(o for o in stack['items'] if o['kind']=='HorizontalPodAutoscaler' and o['metadata']['name']=='api')
-subprocess.run(['kubectl','apply','-f','-'],input=json.dumps(hpa),text=True,check=True)
+k('apply','-f',str(root/'k8s/app/07-hpa.yaml'))
 (root/'artifacts/resilience.json').write_text(json.dumps(results,indent=2))
 print({k:v for k,v in results.items() if not k.endswith('alert_log')})
 assert all(results[s+'_outage']['health_status']>=500 and results[s+'_outage']['frontend_status']==200 for s in ['api','db'])

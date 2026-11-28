@@ -1,3 +1,5 @@
+> HISTORISCHER BESTAND vor dem Umbau. Angaben aus der vorhandenen Abgabe, nicht neu durchgeführte Tests. Historische Pfade beziehen sich auf den alten Aufbau. Aktueller Prüfstand: [testergebnisse.md](testergebnisse.md).
+
 # Verifizierte Prüfergebnisse
 
 Stand: 14.11.2026. Lokaler, isolierter k3d-Cluster `zendo-validation`, k3s v1.35.5+k3s1, ein Server und ein Agent, Docker Desktop mit 8 CPUs und 7,648 GiB RAM. Die Ergebnisse gelten für diese Umgebung; auf dem Gruppencluster ist eine erneute Abnahme erforderlich.

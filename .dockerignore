@@ -1,6 +1,6 @@
-*
-!Dockerfile
-!nginx.conf
-!index.html
-!styles.css
-!app.js
+.git
+.secrets
+.validation-deps
+artifacts
+.idea
+**/__pycache__
