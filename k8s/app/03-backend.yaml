@@ -33,7 +33,7 @@ spec:
       containers:
       - name: api
         image: zendo-api:1.0.1
-        imagePullPolicy: Never
+        imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8000
           name: http

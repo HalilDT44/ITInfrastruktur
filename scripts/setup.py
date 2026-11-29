@@ -1,4 +1,9 @@
-"""Nur lokale Compose-Secrets anlegen; Kubernetes wird direkt mit kubectl verwaltet."""
+"""Zufällige Passwörter in .secrets/ anlegen (db_password, admin_password).
+
+Docker Compose liest die Dateien direkt; für Kubernetes werden daraus mit kubectl die
+Secrets db-secret und grafana-secret erzeugt (README, „Kubernetes starten“ → „2. Secrets anlegen“).
+Bestehende Dateien bleiben erhalten, damit eine vorhandene Datenbank ihr Passwort behält.
+"""
 import os
 import secrets
 from pathlib import Path

@@ -58,7 +58,7 @@ spec:
         fsGroup: 101
       containers:
       - name: waf
-        image: owasp/modsecurity-crs:nginx
+        image: owasp/modsecurity-crs:4.31.0-nginx-202611280911
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080

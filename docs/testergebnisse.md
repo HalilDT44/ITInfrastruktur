@@ -79,5 +79,19 @@ Rohdaten beider Läufe: `*-limit1024.json` und `*-limit8192.json`.
 
 - **Alarm-Laufzeit:** `resilience.py` liest das Notifier-Log 60 s nach dem Ausfall. Für den API-Ausfall kam `BackendUnavailable` erst danach an und steht deshalb im Log der DB-Phase. Der Alarm wird also zugestellt, braucht aber länger als 60 s (Regel-Haltezeit 30 s + Scrape-Intervall + Alertmanager-Gruppenwartezeit).
 - **Leere Secrets beim ersten Versuch:** Zwei `create secret`-Befehle liefen ohne `--from-file` und erzeugten leere Secrets (`DATA 0`). Die API brach mit `FileNotFoundError: /run/secrets/db_password` ab. Nach dem Neuanlegen und `rollout restart` lief alles. Kontrolle nach dem Anlegen: `kubectl get secret` muss in der Spalte `DATA` den Wert 1 (bzw. 2 bei TLS) zeigen.
-- **Kein initContainer `wait-for-db`:** `k8s/app/03-backend.yaml` enthält keinen. Die API startet bei nicht erreichbarer DB neu, bis die DB bereit ist; die Startup-Probe erlaubt bis zu 300 s.
+- **Kein initContainer `wait-for-db`:** `k8s/app/03-backend.yaml` enthält keinen. Stattdessen wiederholt die API den Verbindungsaufbau zur DB bis zu 60-mal im Abstand von 2 s (`backend/main.py`, `lifespan`) und wird erst danach ready; die Startup-Probe erlaubt bis zu 300 s.
 - **Windows-Hinweise:** Wenn k3d `host.docker.internal` als API-Server einträgt, ist der Cluster unter Umständen nicht erreichbar → `kubectl config set-cluster k3d-zendo-validation --server=https://127.0.0.1:<port>`. Ohne Admin-Rechte für die hosts-Datei: `curl --resolve zendo.local:8443:127.0.0.1`, `ZENDO_RESOLVE_LOCAL=1` für `tests/integration.py`, Browser mit `--host-resolver-rules="MAP zendo.local 127.0.0.1"`.
+- **Manueller Alarmtest:** `test-alert.json` per Port-Forward an Alertmanager gesendet (HTTP 200); `ZendoTestAlarm` erschien im Notifier-Log (Befehle im README, „Monitoring und Alarmierung“).
+
+## Änderungen nach der Abnahme (29.11.2026, abends)
+
+- `imagePullPolicy` von API, Web und Notifier von `Never` auf `IfNotPresent` geändert. Mit `Never` hätte der Gruppencluster die Images aus ghcr nicht ziehen können (`ErrImageNeverPull`); lokal verwendet k3d weiterhin die importierten Images.
+- WAF-Image von `owasp/modsecurity-crs:nginx` (wandernder Tag) auf `owasp/modsecurity-crs:4.31.0-nginx-202611280911` fixiert. Beide Tags zeigten am 29.11. auf denselben Digest (`sha256:74f1f18c…`), also genau auf das getestete Image.
+- Beide Änderungen sind offline (`validate_manifests.py`: PASS) und per `kubectl apply --dry-run=server` geprüft; das Laufzeitverhalten ändert sich dadurch nicht.
+
+## Offene Punkte
+
+- **Images in ghcr** und **Abnahme auf dem Gruppencluster** (Bewertungskriterien, Abschnitt „Anforderungen“).
+- **`replicas: 2` neben einem HPA** in `k8s/app/03-backend.yaml` und `k8s/security/waf.yaml`: siehe Nebenbefund oben. Bewusst nicht geändert, weil ohne `replicas` jeder Neustart zunächst mit einem Pod beginnt, bis der HPA nachzieht; die Änderung bräuchte einen eigenen Test.
+- **WAF-Fremdimage:** Trivy meldet im OWASP-Image eine kritische libxml2-Lücke (CVE-2026-6653) ohne verfügbaren Fix. Das Kriterium betrifft die eigenen Images (0 kritisch); für die WAF ist ein neueres Upstream-Image abzuwarten und vor der Abgabe erneut zu prüfen.
+- Sicherheitsscan der eigenen Images vor der Abgabe wiederholen (`./scripts/scan.ps1`).

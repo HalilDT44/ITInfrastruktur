@@ -51,7 +51,7 @@ docker push ghcr.io/GRUPPE/zendo-web:1.0.0
 docker push ghcr.io/GRUPPE/zendo-api:1.0.1
 ```
 
-Danach die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.yaml` und `k8s/monitoring/alerting.yaml` (Notifier) auf `ghcr.io/GRUPPE/…` umstellen. Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public*) oder clusterseitig ImagePullSecrets erhalten.
+Danach die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.yaml` und `k8s/monitoring/alerting.yaml` (Notifier) auf `ghcr.io/GRUPPE/…` umstellen. Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public*) oder clusterseitig ImagePullSecrets erhalten. Alle Container verwenden `imagePullPolicy: IfNotPresent`: Mit Registry wird das Image einmal gezogen, im lokalen k3d werden die importierten Images direkt verwendet.
 
 **Lokaler k3d-Testcluster ohne Registry:**
 
@@ -106,7 +106,7 @@ kubectl -n zendo get pods
 
 DNS bzw. hosts-Datei: `zendo.local` und `grafana.zendo.local` auf die erreichbare Ingress-IP setzen (lokal 127.0.0.1). **Gruppencluster: https://zendo.local**, lokaler k3d-Port: **https://zendo.local:8443**. Das selbstsignierte Zertifikat im Browser akzeptieren oder der lokalen CA-Vertrauensliste hinzufügen. Ingress ist ausschließlich am TLS-EntryPoint erreichbar; interne Dienste verwenden ClusterIP. Health-URL: **https://zendo.local/api/health** (lokal Port 8443). Grafana: **https://grafana.zendo.local** (lokal Port 8443).
 
-**Labeling-Schema:** Jede Ressource trägt `app.kubernetes.io/part-of=zendo`, `app.kubernetes.io/name=<komponente>`, `app.kubernetes.io/version` und `tier` ∈ {`edge` (WAF, Ingress, TLS), `frontend`, `backend`, `data` (DB, Backup, PVCs), `monitoring`, `platform` (Namespace, Default-Deny)}. Services, PodDisruptionBudgets und NetworkPolicies selektieren einheitlich über `app.kubernetes.io/name` + `tier`. Die Deployment-Selektoren bleiben bei `app.kubernetes.io/name`, weil Kubernetes sie nachträglich nicht ändern lässt. Konfigurationen liegen in ConfigMaps; Kennwörter, TLS-Key und externe Webhook-URL in Secrets. `.secrets/` wird nicht versioniert. Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: Secrets nicht unabhängig von den Daten neu generieren.
+**Labeling-Schema:** Jede Ressource trägt `app.kubernetes.io/part-of=zendo`, `app.kubernetes.io/name=<komponente>`, `app.kubernetes.io/version` und `tier` ∈ {`edge` (WAF, Ingress, TLS), `frontend`, `backend`, `data` (DB, Backup, PVCs), `monitoring`, `platform` (Namespace, Default-Deny)}. Services, PodDisruptionBudgets und NetworkPolicies selektieren einheitlich über `app.kubernetes.io/name` + `tier`. Die Deployment-Selektoren bleiben bei `app.kubernetes.io/name`, weil Kubernetes sie nachträglich nicht ändern lässt. Konfigurationen liegen in ConfigMaps; Kennwörter und TLS-Keys in Secrets. `.secrets/` wird nicht versioniert.
 
 ## Endpunkte
 
@@ -134,8 +134,9 @@ flowchart TB
   subgraph app[Namespace zendo]
     I["Ingress zendo: / → waf:8080\nSecret zendo-tls"] --> WS["ClusterIP waf:8080"]
     WS --> W["Deployment waf ×2\nowasp/modsecurity-crs:4.31.0-nginx-202611280911"]
-    W --> FS["ClusterIP web:8080"] --> F["Deployment web ×2\nzendo-web:1.0.0"]
-    F --> AS["ClusterIP api:8000"] --> A["Deployment api ×2\nzendo-api:1.0.0"]
+    W --> FS["ClusterIP web:8080"]
+    %% WAF: 2–8 Replikate per HPA --> F["Deployment web ×2\nzendo-web:1.0.0"]
+    F --> AS["ClusterIP api:8000"] --> A["Deployment api ×2–8\nzendo-api:1.0.1"]
     A --> DS["ClusterIP db:5432"] --> D["StatefulSet db ×1\npostgres:17-alpine"]
     D --> PVC[(PVC db-data)]
     B["CronJob backup\npostgres:17-alpine"] --> DS
@@ -155,8 +156,8 @@ flowchart TB
     K["Deployment kube-state-metrics\nregistry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0\nClusterIP :8080"]
     P --> K
     P --> AM["Deployment alertmanager\nprom/alertmanager:v0.28.1\nClusterIP :9093 + PVC alertmanager-data"]
-    AM --> N["Deployment notifier\nzendo-api:1.0.0 / notify.py\nClusterIP :8080"]
-    MC["ConfigMaps prometheus-config, grafana-config,\ngrafana-dashboard, notifier-code\nSecrets grafana-secret, alertmanager-secret"] -.-> P
+    AM --> N["Deployment notifier\nzendo-api:1.0.1 / notify.py\nClusterIP :8080"]
+    MC["ConfigMaps prometheus-config, grafana-config,\ngrafana-dashboard, notifier-code\nSecrets grafana-secret, grafana-tls"] -.-> P
     MC -.-> G
     MC -.-> AM
     MC -.-> N
@@ -167,13 +168,13 @@ flowchart TB
   P -->|Scrape| T
 ```
 
-Alle Services sind ClusterIP. Registrypräfixe werden vom Setup auf die eigenen Images angewendet. Zusätzlich referenziert die WAF die ConfigMap waf-config für Streaming und die gezielte Ingestion-Ausnahme. Externe Webhooks verlassen ausschließlich die Monitoring-Schicht. Monitoring hat Zugriff auf Cluster-Metriken über ein lesendes ServiceAccount/RBAC.
+Alle Services sind ClusterIP. Für den Gruppencluster werden die eigenen Images mit Registrypräfix in den Manifesten eingetragen (Abschnitt „1. Images bereitstellen“). Das WAF-Image ist auf den getesteten Tag `4.31.0-nginx-202611280911` fixiert, damit ein neuer Pull keine ungetestete Version bringt. Zusätzlich referenziert die WAF die ConfigMap waf-config für Streaming und die gezielte Ingestion-Ausnahme. Externe Webhooks verlassen ausschließlich die Monitoring-Schicht. Monitoring hat Zugriff auf Cluster-Metriken über ein lesendes ServiceAccount/RBAC.
 
 ## Diagramm 2: Abhängigkeiten und Resilienz
 
 ```mermaid
 flowchart LR
-  W[WAF ×2 / HPA bis 8] --> F[Frontend ×2 / HPA bis 8]
+  W[WAF ×2 / HPA bis 8] --> F[Frontend ×2 fest]
   F --> A[API ×2 / HPA bis 8]
   A -->|Readiness: SELECT 1| D[PostgreSQL ×1 / PVC]
   D -->|Ausfall| E[API not ready; UI zeigt Fehler]
@@ -208,13 +209,24 @@ Das Dashboard **Zendo Infrastruktur** und der Prometheus-Datasource werden autom
 | API RAM | cAdvisor | > 450 MB für 2 min → Warnung, Limit 512 MiB |
 | Berichtslatenz p95 | API Histogramm | > 5 s für 2 min → Warnung |
 | Ingress 5xx | Traefik | > 5 % für 1 min → kritisch |
+| Container-RAM nahe Limit | cAdvisor + kube-state-metrics | > 90 % des Memory-Limits für 1 min → kritisch (alle Container in `zendo`/`monitoring`) |
 | Backup-Job fehlgeschlagen | kube-state-metrics | > 0 für 1 min → kritisch |
 
 Alertmanager sendet standardmäßig an einen **unabhängigen internen Notifier**, der Benachrichtigungen als JSON in seine Logs schreibt. Für echte externe Zustellung in `k8s/monitoring/alerting.yaml` unter `webhook_configs` einen zusätzlichen Empfänger eintragen (Alertmanager-Webhookformat, nicht automatisch Slack-Format); enthält die URL ein Token, gehört sie in ein Secret und wird per `url_file` eingebunden. Zuständigkeit: Betriebsteam/Projektgruppe prüft Warnungen, kritische Ausfälle sofort; anhaltende DB-/PVC-/ImagePull-Probleme erfordern manuellen Eingriff. Externer Empfänger und Rufbereitschaft müssen von der Gruppe konkret benannt werden. Konfigurationsänderungen: `kubectl rollout restart deployment/NAME -n monitoring`.
 
+Manueller Alarmtest mit `test-alert.json` (löst `ZendoTestAlarm` aus, erscheint danach im Notifier-Log):
+
+```powershell
+kubectl -n monitoring port-forward svc/alertmanager 9093:9093
+curl.exe -X POST -H "Content-Type: application/json" --data "@test-alert.json" http://localhost:9093/api/v2/alerts
+kubectl -n monitoring logs deployment/notifier --tail=20
+```
+
 ## Betrieb, Updates und Backups
 
-Web, API und WAF starten mit zwei Replikaten; HPA skaliert CPU-basiert bis acht. Ressourcenrequests und -limits sind für jeden Container gesetzt. PDB schützt gegen gleichzeitige freiwillige Ausfälle, ersetzt jedoch keine Ausfallsicherheit bei zu wenigen Nodes.
+Web, API und WAF starten mit zwei Replikaten. API und WAF skaliert je ein HPA CPU-basiert (Ziel 65 % des Requests) zwischen zwei und acht Replikaten; das Web-Frontend (statische Dateien) bleibt fest bei zwei. Ressourcenrequests und -limits sind für jeden Container gesetzt. PDBs für Web, API und WAF schützen gegen gleichzeitige freiwillige Ausfälle, ersetzen jedoch keine Ausfallsicherheit bei zu wenigen Nodes. API und WAF warten vor dem Beenden 10 s (`preStop`), damit beim Herunterskalieren und bei Updates keine laufenden Requests verloren gehen.
+
+Hinweis: Die Deployments von API und WAF setzen zusätzlich `replicas: 2`. Ein erneutes `kubectl apply` dieser Dateien setzt eine hochskalierte Replikatzahl daher sofort auf 2 zurück; unter Last stattdessen nur die geänderte Ressource anwenden bzw. den HPA anpassen (`docs/testergebnisse.md`, Nebenbefund).
 
 ```powershell
 kubectl -n zendo set image deployment/api api=ghcr.io/GRUPPE/zendo-api:1.0.1
@@ -236,7 +248,7 @@ Mit Docker: `./scripts/load-matrix.ps1 -BaseUrl https://zendo.local`. Die große
 
 > **Wichtig vor den 1000 × 5-MiB-Tests:** Ohne diesen Schritt können die zwei Standard-WAF-Pods beim Kaltstart an ihr Speicherlimit stoßen.
 
-Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/high-load.yaml` ausführen und acht bereite WAF-Pods abwarten (`kubectl -n zendo rollout status deployment/waf`). HPA reagiert nicht innerhalb eines 5-Sekunden-Bursts; ohne vorbereitete Kapazität kann der Kaltstart die WAF-Speicherlimits überschreiten. Nach dem Test mit dem regulären Setup die normalen HPA-Grenzen wiederherstellen. Das binäre, ausschließlich gehashte Ingestion-Format wird auf `/api/submissions` von der WAF nur anhand der Header geprüft; Request-Body-Prüfung ist dort zur Streaming-Unterstützung gezielt deaktiviert. Die vollständigen CRS-Inhaltsregeln bleiben auf Workspace, Berichten und übrigen Routen aktiv.
+Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/high-load.yaml` ausführen und acht bereite WAF-Pods abwarten (`kubectl -n zendo rollout status deployment/waf`). HPA reagiert nicht innerhalb eines 5-Sekunden-Bursts; ohne vorbereitete Kapazität kann der Kaltstart die WAF-Speicherlimits überschreiten. Nach dem Test die normalen HPA-Grenzen wiederherstellen: `kubectl -n zendo patch hpa waf -p '{\"spec\":{\"minReplicas\":2}}'` (der HPA skaliert dann schrittweise herunter; ein erneutes `kubectl apply -f k8s/security/waf.yaml` würde sofort auf 2 kürzen). Das binäre, ausschließlich gehashte Ingestion-Format wird auf `/api/submissions` von der WAF nur anhand der Header geprüft; Request-Body-Prüfung ist dort zur Streaming-Unterstützung gezielt deaktiviert. Die vollständigen CRS-Inhaltsregeln bleiben auf Workspace, Berichten und übrigen Routen aktiv.
 
 Lokale vollständige Matrix ohne Windows-Portforward als zusätzlichen Engpass:
 
@@ -260,9 +272,9 @@ kubectl -n zendo rollout status deployment/api
 k6 run -e BASE_URL=https://zendo.local -e MODE=report -e VUS=16 -e OUTPUT=artifacts/report-3.json tests/load/load.js
 ```
 
-Der belastbare Vergleich verwendet `tests/load/report_scale.js`, nicht den einmaligen Burst. Siehe automatisiertes Skript und gemessene Ergebnisse in docs/PRUEFUNG.md.
+Der belastbare Vergleich verwendet `tests/load/report_scale.js`, nicht den einmaligen Burst. Gemessene Ergebnisse (1 vs. 3 Replikate) stehen in docs/PRUEFUNG.md (14.11.2026); am 29.11. nicht erneut gemessen.
 
-Ausfall-, Rolling-Update- und Betriebsskripte liegen unter `tests/availability/` (`resilience.py`, `rolling_update.py`, `operations.py`). Für Ausfalltests während Dauerlast einen Web-Pod löschen; API bzw. DB separat auf 0 skalieren, Health/Frontend/Alerts prüfen und danach auf API=2 / DB=1 zurücksetzen. Persistenz: Aufgabe anlegen, DB-Pod löschen, Aufgabe nach Wiederanlauf erneut abrufen. WAF: `curl.exe -k "https://zendo.local/?q=<script>alert(1)</script>"` muss blockiert werden. NetworkPolicy: DB-Verbindung aus einem nicht berechtigten Test-Pod muss scheitern; von API/Backup muss sie funktionieren. Ingress-TLS überprüfen. Kritische Scans: `./scripts/scan.ps1`, Ergebnisse in artifacts/scans; Exitcode ungleich 0 verlangt Behebung/erneute Prüfung.
+Ausfall-, Rolling-Update- und Betriebsskripte liegen unter `tests/availability/` (`resilience.py`, `rolling_update.py`, `operations.py`). Für Ausfalltests während Dauerlast einen Web-Pod löschen; API bzw. DB separat auf 0 skalieren, Health/Frontend/Alerts prüfen und danach auf API=2 / DB=1 zurücksetzen. Persistenz: Aufgabe anlegen, DB-Pod löschen, Aufgabe nach Wiederanlauf erneut abrufen. WAF: `curl.exe -k "https://zendo.local/?q=<script>alert(1)</script>"` muss blockiert werden. NetworkPolicy: DB-Verbindung aus einem nicht berechtigten Test-Pod muss scheitern; von API/Backup muss sie funktionieren. Ingress-TLS überprüfen. Kritische Scans: `./scripts/scan.ps1`, Ergebnisse in artifacts/scans; Exitcode ungleich 0 verlangt Behebung/erneute Prüfung. Der Scan umfasst die eigenen Images; das Fremd-Image der WAF (OWASP) meldete am 29.11. eine kritische libxml2-Lücke ohne verfügbaren Fix, die erst mit einem neuen Upstream-Image behoben werden kann.
 
 Die Images laufen Non-Root; die eigenen App-Container und Monitoring verwenden read-only Root-Filesystem, temporäre tmp-Volumes und entfernte Capabilities. WAF ist eine dokumentierte Ausnahme zum read-only Root-Filesystem, weil das offizielle Image Konfiguration beim Start schreibt. In Kubernetes blockieren NetworkPolicies direkte DB-Zugriffe sowie unnötige App-Egress-Verbindungen. Geheimnisse werden als Dateien gemountet und stehen nicht als Klartext-Umgebungsvariablen in docker inspect/ConfigMaps. Kubernetes-Secrets sind ohne zusätzliche Cluster-Verschlüsselung lediglich base64-kodiert; RBAC und Secret-Encryption liegen beim Clusterbetrieb.
 
