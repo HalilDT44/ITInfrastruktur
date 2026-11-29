@@ -1,4 +1,4 @@
-> HISTORISCHER BESTAND vor dem Umbau. Angaben aus der vorhandenen Abgabe, nicht neu durchgeführte Tests. Historische Pfade beziehen sich auf den alten Aufbau. Aktueller Prüfstand: [testergebnisse.md](testergebnisse.md).
+> HISTORISCHER BESTAND vor dem Umbau (Stand 14.11.2026). Gemessen mit dem damaligen Einzeldatei-Aufbau (`k8s/stack.yaml`, erzeugt von `scripts/generate_infra.py`). Die Manifeste wurden inzwischen nach Komponenten in `k8s/app/`, `k8s/monitoring/`, `k8s/backup/` und `k8s/security/` aufgeteilt, die Testskripte nach `tests/load/` und `tests/availability/`. Historische Pfade unten beziehen sich auf den alten Aufbau. Ein erneuter Cluster-Lauf mit dem neuen Aufbau steht noch aus; offline geprüft mit `python tests/validate_manifests.py` (PASS, 29.11.2026).
 
 # Verifizierte Prüfergebnisse
 

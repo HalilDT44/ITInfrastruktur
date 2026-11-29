@@ -2,15 +2,15 @@
 
 Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verlässlich auf hohe Auslastung und Ausfälle reagieren kann bzw. Probleme zuverlässig erkennt.
 
-> Stand der Selbstprüfung: 29.11.2026. `[x]` heißt umgesetzt und im lokalen k3d-Cluster belegt (siehe `docs/PRUEFUNG.md`, `docs/evidence/`). `[ ]` heißt noch offen, Grund steht dahinter.
+> Stand der Selbstprüfung: 29.11.2026, geprüft gegen den aktuellen Aufbau (`k8s/app/`, `k8s/monitoring/`, `k8s/backup/`, `k8s/security/`). `[x]` heißt umgesetzt und belegt: Laufzeitnachweise stammen aus dem lokalen k3d-Lauf vom 14.11.2026 mit dem damaligen Einzeldatei-Aufbau `k8s/stack.yaml` (siehe `docs/PRUEFUNG.md`, `docs/evidence/`). Die Manifeste wurden seitdem nur aufgeteilt und sind offline mit `python tests/validate_manifests.py` geprüft (PASS). Ein erneuter Cluster-Lauf mit dem neuen Aufbau steht noch aus. `[ ]` heißt noch offen, Grund steht dahinter.
 
 ## Anforderungen
 
-- [ ] Alle notwendigen Dateien, `Dockerfiles`, Kubernetes-Konfigurationen, Container-Images sind in der Abgabe enthalten oder in zugänglichen Repositories (bspw. `ghcr`) verfügabr. — *offen: Images `zendo-web`/`zendo-api` müssen noch nach ghcr gepusht und öffentlich gemacht werden (README, Abschnitt „Images für den Gruppencluster“).*
+- [ ] Alle notwendigen Dateien, `Dockerfiles`, Kubernetes-Konfigurationen, Container-Images sind in der Abgabe enthalten oder in zugänglichen Repositories (bspw. `ghcr`) verfügabr. — *offen: Dateien sind vollständig im Repository; die Images `zendo-web:1.0.0`/`zendo-api:1.0.1` müssen noch nach ghcr gepusht, auf Public gestellt und in den Manifesten eingetragen werden (README, „Kubernetes starten“ → „1. Images bereitstellen“).*
 - [x] Eine Kurzdokumentation als `README.md`-Datei beschreibt wie Anwendung bedient wird (1 Punkt)
 - Die Infrastruktur kann wie in der `README.md` beschrieben auf dem Kubernetes-Cluster der Projektgruppe gestartet werden (4 Punkte)
     - [x] Wenn Schritte zur Initialisierung notwendig sind (bspw. Datenbank-Tabellen anlegen o.ä.) werden diese automatisch ausgeführt
-    - [ ] Die Webanwendund kann über die in der `README.md` angegebene URL aufgerufen werden. — *lokal erfüllt; auf dem Gruppencluster nach Image-Push und DNS-Eintrag prüfen.*
+    - [ ] Die Webanwendund kann über die in der `README.md` angegebene URL aufgerufen werden. — *lokal erfüllt (https://zendo.local:8443); auf dem Gruppencluster erst nach Image-Push, Secrets und DNS-Eintrag für `zendo.local` prüfbar.*
     - [x] Die Webanwendund besitzt einen in der `README.md` angegebene Endpunkt an den Daten gesendet werden (bspw. ein API-Call oder Form-Submit).
     - [x] Es existiert eine **URL** mit welcher der Health-Status der Anwendung überprüft werden kann.
 - [x] Persistente Daten sind in Kubernetes Volumes abgelegt und bleiben nach Neustart der Infrasturktur erhalten. (1 Punkt)
@@ -20,10 +20,10 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
           sind für **jeden** Container konfiguriert und sinnvoll dimensioniert.
     - [x] Alle Ressourcen verwenden ein konsistentes **Labeling-Schema**
           (z. B. `app`, `tier`, `version`), das in Selektoren, Services
-          und NetworkPolicies durchgängig verwendet wird.
+          und NetworkPolicies durchgängig verwendet wird. — *am 29.11. für Grafana-Ingress und -NetworkPolicy nachgezogen; `validate_manifests.py` prüft das Schema für alle 64 Ressourcen.*
     - [x] Die Infrastruktur ist vollständig **deklarativ reproduzierbar**:
           Ein einzelnes `kubectl apply -f .` (oder ein dokumentiertes Skript)
-          startet den gesamten Stack aus den abgegebenen YAML-Dateien.
+          startet den gesamten Stack aus den abgegebenen YAML-Dateien. — *`kubectl apply -R -f k8s/` nach einmaligem Anlegen der Secrets (README, „Kubernetes starten“, Schritte 2–3).*
     - [x] Konfiguration ist korrekt externalisiert:
           Anwendungskonfiguration in **ConfigMaps**,
           sensible Daten in **Secrets** – nicht hart kodiert in Dockerfiles
@@ -48,9 +48,9 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
 - Verfügbarkeit (8 Punkte)  
     - [x] Der Ausfall eines Webservers für das Frontend beeinflusst nicht die Verfügbarkeit der Anwendung.
     - [x] Der Ausfall des Backend wird im Monitoring angezeigt.
-    - [ ] Bei Ausfall des Backend zeigt das Frontend eine passende Fehlermeldung. — *im Code umgesetzt (`app.js`, `connectionError`); Sichtprüfung im Browser plus Screenshot fehlt noch.*
+    - [ ] Bei Ausfall des Backend zeigt das Frontend eine passende Fehlermeldung. — *im Code umgesetzt (`frontend/app.js`, `connectionError`, Health-Abfrage alle 10 s); Health liefert bei API-Ausfall 502 (`docs/evidence/resilience.json`). Es fehlen noch die Sichtprüfung im Browser und ein Screenshot (API auf 0 skalieren).*
     - [x] Der Ausfall des Datenbank wird im Monitoring angezeigt.
-    - [ ] Bei Ausfall der Datenbank zeigt das Frontend eine passende Fehlermeldung. — *wie oben: Browser-Sichtprüfung fehlt noch.*
+    - [ ] Bei Ausfall der Datenbank zeigt das Frontend eine passende Fehlermeldung. — *wie oben; Health liefert bei DB-Ausfall 503 (`docs/evidence/resilience.json`). Es fehlen noch die Sichtprüfung im Browser und ein Screenshot (DB auf 0 skalieren).*
     - [x] Bei Überlastung einzelner Dienste skaliert der Dienst horizontal (Scale-Out).
     - [x] Ein **Rolling Update** des Backend-Deployments (Image-Wechsel) ist ohne Downtime möglich – kein Request geht während des Updates verloren.
     - [x] Ein **Rollback** auf die vorherige Version ist dokumentiert und funktioniert (`kubectl rollout undo` oder äquivalentes Vorgehen).
@@ -63,7 +63,7 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
     - [x] Stürzt ein Container unerwartet ab wird dies erkannt und angezeigt.
     - [x] Stürzt ein Container unerwartet ab wird dieser automatisch neu gestartet.
     - [x] Überwachungslimits für die Container sind konfiguriert.
-    - [x] Benachrichtigungen werden versendet bei überschreiten von Überwachungslimits. — *aktuell an den internen Notifier (Logs); einen externen Empfänger per `setup.py --webhook` ergänzen.*
+    - [x] Benachrichtigungen werden versendet bei überschreiten von Überwachungslimits. — *Zustellung an den internen Notifier belegt (`docs/evidence/notifications.log`); ein externer Empfänger wird bei Bedarf in `k8s/monitoring/alerting.yaml` unter `webhook_configs` ergänzt.*
 - Security (7 Punkte)
     - [x] Dienste sind sinnvoll in verschiedenen Netzen isoliert.
     - [x] Kommunikation mit Endpunkten erfolgt SSL-Verschlüsselt (selbst-signiertes Zertifikat ist ausreichend).

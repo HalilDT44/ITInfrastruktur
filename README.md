@@ -28,31 +28,71 @@ Aufruf: **http://localhost:8080**. Zuerst ein Projekt und dann Aufgaben erstelle
 
 Voraussetzungen: k3s mit Traefik (`IngressClass traefik`), funktionierender Standard-StorageClass, Metrics Server, CNI mit NetworkPolicy-Unterstützung, Docker und kubectl. Der Namespace `monitoring` muss frei sein bzw. für diese Abgabe bereitstehen. Der Stack verwendet dort eigene Deployments; kein Helm-Operator ist erforderlich. Pro Cluster für diese Demo mindestens etwa 4 CPU / 6 GiB verfügbaren Speicher einplanen, für die großen Lasttests deutlich mehr. HPA benötigt die Metrics API.
 
-### Images für den Gruppencluster
+Die Manifeste liegen nach Komponenten getrennt unter `k8s/`:
 
-Eigene Images bauen, unter einem unveränderlichen Versions-Tag in eine für alle Nodes erreichbare Registry laden (Beispielpräfix ersetzen):
+| Ordner | Inhalt |
+|---|---|
+| `k8s/app/` | Namespaces `zendo` + `monitoring`, ConfigMaps, PostgreSQL-StatefulSet, API, Web, Ingress, NetworkPolicies, HPA |
+| `k8s/security/` | WAF (OWASP ModSecurity CRS) |
+| `k8s/monitoring/` | Prometheus, kube-state-metrics, Grafana (+ Ingress, NetworkPolicy), Alertmanager, Notifier |
+| `k8s/backup/` | Backup-PVC und CronJob |
+| `infrastructure/` | optional: Traefik-Timeouts (k3s), Hochlastprofil für die 5-MiB-Tests |
+
+`python tests/validate_manifests.py` prüft die Manifeste offline (Labels, Selektoren, Ports, Probes, Ressourcen, Non-Root, WAF-Routing, Secret-Vertrag).
+
+### 1. Images bereitstellen
+
+**Gruppencluster:** Images unter einem unveränderlichen Versions-Tag in eine für alle Nodes erreichbare Registry laden (Präfix `ghcr.io/GRUPPE` ersetzen):
 
 ```powershell
-docker build -t ghcr.io/GRUPPE/zendo-web:1.0.0 .
-docker build -t ghcr.io/GRUPPE/zendo-api:1.0.0 backend
+docker build -t ghcr.io/GRUPPE/zendo-web:1.0.0 frontend
+docker build -t ghcr.io/GRUPPE/zendo-api:1.0.1 backend
 docker push ghcr.io/GRUPPE/zendo-web:1.0.0
-docker push ghcr.io/GRUPPE/zendo-api:1.0.0
-kubectl config current-context
-python scripts/setup.py --kubernetes --registry ghcr.io/GRUPPE --domain zendo.local
+docker push ghcr.io/GRUPPE/zendo-api:1.0.1
 ```
 
-Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public* stellen) oder clusterseitig ImagePullSecrets erhalten. Das Setup arbeitet im angezeigten **aktuellen kubectl-Kontext**. Es erzeugt zufällige Passwörter in `.secrets/`, legt Secrets einschließlich TLS an und wendet alle Ressourcen deklarativ an. Tabellen werden vom Backend automatisch und wiederholbar initialisiert. Registry und Domain schreibt das Setup über `scripts/generate_infra.py --registry … --domain …` direkt in `k8s/stack.yaml`. Nach der Secret-Initialisierung startet daher auch ein einfaches `kubectl apply -f k8s/` den gesamten Stack mit denselben Images und demselben Host.
+Danach die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.yaml` und `k8s/monitoring/alerting.yaml` (Notifier) auf `ghcr.io/GRUPPE/…` umstellen. Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public*) oder clusterseitig ImagePullSecrets erhalten.
 
-Für einen lokalen k3d-Testcluster ohne Registry:
+**Lokaler k3d-Testcluster ohne Registry:**
 
 ```powershell
 k3d cluster create zendo-lab --agents 2 -p "8443:443@loadbalancer"
-python scripts/setup.py --kubernetes --local-k3d zendo-lab --domain zendo.local
+docker build -t zendo-web:1.0.0 frontend
+docker build -t zendo-api:1.0.1 backend
+k3d image import zendo-web:1.0.0 zendo-api:1.0.1 -c zendo-lab
 ```
 
-DNS bzw. hosts-Datei: `zendo.local` auf die erreichbare Ingress-IP setzen (lokal 127.0.0.1). **Gruppencluster: https://zendo.local**, lokaler k3d-Port: **https://zendo.local:8443**. Das selbstsignierte Zertifikat im Browser akzeptieren oder der lokalen CA-Vertrauensliste hinzufügen. Ingress ist ausschließlich am TLS-EntryPoint erreichbar; interne Dienste verwenden ClusterIP. Health-URL: **https://zendo.local/api/health** (lokal Port 8443).
+### 2. Secrets anlegen (einmalig)
 
-Die YAML-Datei enthält JSON-Syntax, eine gültige YAML-Teilmenge. Quelle: `scripts/generate_infra.py`; `python scripts/generate_infra.py [--registry ghcr.io/GRUPPE] [--domain zendo.local]` regeneriert sie, `python tests/validate_manifests.py` prüft sie.
+Geheimnisse stehen in keinem Manifest. `scripts/setup.py` erzeugt zufällige Passwörter in `.secrets/` (nicht versioniert, bestehende Dateien bleiben erhalten); daraus und aus einem selbstsignierten Zertifikat werden die vier erwarteten Secrets erzeugt. Vorher `kubectl config current-context` prüfen.
+
+```powershell
+python scripts/setup.py
+kubectl apply -f k8s/app/00-namespace.yaml
+kubectl -n zendo create secret generic db-secret --from-file=db_password=.secrets/db_password
+kubectl -n monitoring create secret generic grafana-secret --from-file=admin_password=.secrets/admin_password
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=zendo.local" -addext "subjectAltName=DNS:zendo.local" -keyout .secrets/zendo.key -out .secrets/zendo.crt
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=grafana.zendo.local" -addext "subjectAltName=DNS:grafana.zendo.local" -keyout .secrets/grafana.key -out .secrets/grafana.crt
+kubectl -n zendo create secret tls zendo-tls --cert=.secrets/zendo.crt --key=.secrets/zendo.key
+kubectl -n monitoring create secret tls grafana-tls --cert=.secrets/grafana.crt --key=.secrets/grafana.key
+```
+
+Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: `.secrets/db_password` nicht unabhängig von den Daten neu generieren.
+
+### 3. Stack starten
+
+```powershell
+kubectl apply -R -f k8s/
+kubectl apply -f infrastructure/traefik-k3s.yaml   # nur k3s/k3d: 300-s-Timeouts für große Uploads
+kubectl -n zendo rollout status deployment/api --timeout=300s
+kubectl -n zendo get pods
+```
+
+`kubectl apply -R -f k8s/` ist idempotent und startet den gesamten Stack deklarativ. Die Namespaces stehen in `k8s/app/00-namespace.yaml` und werden zuerst angewendet. Tabellen legt das Backend beim Start automatisch und wiederholbar an; der initContainer `wait-for-db` sorgt für die Reihenfolge DB → API.
+
+### 4. Aufrufen
+
+DNS bzw. hosts-Datei: `zendo.local` und `grafana.zendo.local` auf die erreichbare Ingress-IP setzen (lokal 127.0.0.1). **Gruppencluster: https://zendo.local**, lokaler k3d-Port: **https://zendo.local:8443**. Das selbstsignierte Zertifikat im Browser akzeptieren oder der lokalen CA-Vertrauensliste hinzufügen. Ingress ist ausschließlich am TLS-EntryPoint erreichbar; interne Dienste verwenden ClusterIP. Health-URL: **https://zendo.local/api/health** (lokal Port 8443). Grafana: **https://grafana.zendo.local** (lokal Port 8443).
 
 **Labeling-Schema:** Jede Ressource trägt `app.kubernetes.io/part-of=zendo`, `app.kubernetes.io/name=<komponente>`, `app.kubernetes.io/version` und `tier` ∈ {`edge` (WAF, Ingress, TLS), `frontend`, `backend`, `data` (DB, Backup, PVCs), `monitoring`, `platform` (Namespace, Default-Deny)}. Services, PodDisruptionBudgets und NetworkPolicies selektieren einheitlich über `app.kubernetes.io/name` + `tier`. Die Deployment-Selektoren bleiben bei `app.kubernetes.io/name`, weil Kubernetes sie nachträglich nicht ändern lässt. Konfigurationen liegen in ConfigMaps; Kennwörter, TLS-Key und externe Webhook-URL in Secrets. `.secrets/` wird nicht versioniert. Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: Secrets nicht unabhängig von den Daten neu generieren.
 
@@ -158,7 +198,7 @@ Das Dashboard **Zendo Infrastruktur** und der Prometheus-Datasource werden autom
 | Ingress 5xx | Traefik | > 5 % für 1 min → kritisch |
 | Backup-Job fehlgeschlagen | kube-state-metrics | > 0 für 1 min → kritisch |
 
-Alertmanager sendet standardmäßig an einen **unabhängigen internen Notifier**, der Benachrichtigungen als JSON in seine Logs schreibt. Für echte externe Zustellung Setup mit `--webhook https://EMPFÄNGER/...` ausführen (Alertmanager-Webhookformat, nicht automatisch Slack-Format). URL bleibt in einem Secret. Zuständigkeit: Betriebsteam/Projektgruppe prüft Warnungen, kritische Ausfälle sofort; anhaltende DB-/PVC-/ImagePull-Probleme erfordern manuellen Eingriff. Externer Empfänger und Rufbereitschaft müssen von der Gruppe konkret benannt werden. Konfigurationsänderungen: `kubectl rollout restart deployment/NAME -n monitoring`.
+Alertmanager sendet standardmäßig an einen **unabhängigen internen Notifier**, der Benachrichtigungen als JSON in seine Logs schreibt. Für echte externe Zustellung in `k8s/monitoring/alerting.yaml` unter `webhook_configs` einen zusätzlichen Empfänger eintragen (Alertmanager-Webhookformat, nicht automatisch Slack-Format); enthält die URL ein Token, gehört sie in ein Secret und wird per `url_file` eingebunden. Zuständigkeit: Betriebsteam/Projektgruppe prüft Warnungen, kritische Ausfälle sofort; anhaltende DB-/PVC-/ImagePull-Probleme erfordern manuellen Eingriff. Externer Empfänger und Rufbereitschaft müssen von der Gruppe konkret benannt werden. Konfigurationsänderungen: `kubectl rollout restart deployment/NAME -n monitoring`.
 
 ## Betrieb, Updates und Backups
 
@@ -189,10 +229,10 @@ Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/hig
 Lokale vollständige Matrix ohne Windows-Portforward als zusätzlichen Engpass:
 
 ```powershell
-python scripts/load_docker.py --network k3d-zendo-validation --loadbalancer k3d-zendo-validation-serverlb
+python scripts/load_docker.py --base-url https://zendo.local --network k3d-zendo-validation --loadbalancer k3d-zendo-validation-serverlb
 ```
 
-Das lokale Setup hebt die Verbindungsgrenze des k3d-Loadbalancers auf 8192 an. `infrastructure/traefik-k3s.yaml` konfiguriert 300-s-Timeouts für große Uploads. Bei eigenen k3s-Clustern vorab mit dem Betriebsteam abstimmen und per `--configure-traefik` anwenden; bestehende Traefik HelmChartConfig-Werte zusammenführen. Dies ist eine clusterweite Infrastrukturkonfiguration, kein App-Deployment.
+Das lokale Setup hebt die Verbindungsgrenze des k3d-Loadbalancers auf 8192 an. `infrastructure/traefik-k3s.yaml` konfiguriert 300-s-Timeouts für große Uploads. Bei eigenen k3s-Clustern vorab mit dem Betriebsteam abstimmen und per `kubectl apply -f infrastructure/traefik-k3s.yaml` anwenden; bestehende Traefik HelmChartConfig-Werte zusammenführen. Dies ist eine clusterweite Infrastrukturkonfiguration, kein App-Deployment.
 
 Automatisierter Skalierungsvergleich im lokalen Testcluster: `python scripts/scale_test.py`. Er verwendet 16 virtuelle Nutzer über 30 Sekunden, vier gleichzeitige Berichte pro Pod und wertet erfolgreiche Berichte separat von kontrollierten 429-Antworten aus. Währenddessen keine zusätzlichen Großlasttests starten.
 
@@ -202,15 +242,15 @@ Manuelle Variante:
 kubectl -n zendo delete hpa api
 kubectl -n zendo scale deployment/api --replicas=1
 kubectl -n zendo rollout status deployment/api
-k6 run -e BASE_URL=https://zendo.local -e MODE=report -e VUS=16 -e OUTPUT=artifacts/report-1.json tests/load.js
+k6 run -e BASE_URL=https://zendo.local -e MODE=report -e VUS=16 -e OUTPUT=artifacts/report-1.json tests/load/load.js
 kubectl -n zendo scale deployment/api --replicas=3
 kubectl -n zendo rollout status deployment/api
-k6 run -e BASE_URL=https://zendo.local -e MODE=report -e VUS=16 -e OUTPUT=artifacts/report-3.json tests/load.js
+k6 run -e BASE_URL=https://zendo.local -e MODE=report -e VUS=16 -e OUTPUT=artifacts/report-3.json tests/load/load.js
 ```
 
-Der belastbare Vergleich verwendet `tests/report_scale.js`, nicht den einmaligen Burst. Siehe automatisiertes Skript und gemessene Ergebnisse in docs/PRUEFUNG.md.
+Der belastbare Vergleich verwendet `tests/load/report_scale.js`, nicht den einmaligen Burst. Siehe automatisiertes Skript und gemessene Ergebnisse in docs/PRUEFUNG.md.
 
-Für Ausfalltests während Dauerlast einen Web-Pod löschen; API bzw. DB separat auf 0 skalieren, Health/Frontend/Alerts prüfen und danach auf API=2 / DB=1 zurücksetzen. Persistenz: Aufgabe anlegen, DB-Pod löschen, Aufgabe nach Wiederanlauf erneut abrufen. WAF: `curl.exe -k "https://zendo.local/?q=<script>alert(1)</script>"` muss blockiert werden. NetworkPolicy: DB-Verbindung aus einem nicht berechtigten Test-Pod muss scheitern; von API/Backup muss sie funktionieren. Ingress-TLS überprüfen. Kritische Scans: `./scripts/scan.ps1`, Ergebnisse in artifacts/scans; Exitcode ungleich 0 verlangt Behebung/erneute Prüfung.
+Ausfall-, Rolling-Update- und Betriebsskripte liegen unter `tests/availability/` (`resilience.py`, `rolling_update.py`, `operations.py`). Für Ausfalltests während Dauerlast einen Web-Pod löschen; API bzw. DB separat auf 0 skalieren, Health/Frontend/Alerts prüfen und danach auf API=2 / DB=1 zurücksetzen. Persistenz: Aufgabe anlegen, DB-Pod löschen, Aufgabe nach Wiederanlauf erneut abrufen. WAF: `curl.exe -k "https://zendo.local/?q=<script>alert(1)</script>"` muss blockiert werden. NetworkPolicy: DB-Verbindung aus einem nicht berechtigten Test-Pod muss scheitern; von API/Backup muss sie funktionieren. Ingress-TLS überprüfen. Kritische Scans: `./scripts/scan.ps1`, Ergebnisse in artifacts/scans; Exitcode ungleich 0 verlangt Behebung/erneute Prüfung.
 
 Die Images laufen Non-Root; die eigenen App-Container und Monitoring verwenden read-only Root-Filesystem, temporäre tmp-Volumes und entfernte Capabilities. WAF ist eine dokumentierte Ausnahme zum read-only Root-Filesystem, weil das offizielle Image Konfiguration beim Start schreibt. In Kubernetes blockieren NetworkPolicies direkte DB-Zugriffe sowie unnötige App-Egress-Verbindungen. Geheimnisse werden als Dateien gemountet und stehen nicht als Klartext-Umgebungsvariablen in docker inspect/ConfigMaps. Kubernetes-Secrets sind ohne zusätzliche Cluster-Verschlüsselung lediglich base64-kodiert; RBAC und Secret-Encryption liegen beim Clusterbetrieb.
 

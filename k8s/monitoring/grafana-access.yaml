@@ -3,6 +3,11 @@ kind: NetworkPolicy
 metadata:
   name: allow-grafana
   namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: zendo
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/version: 1.0.0
+    tier: monitoring
 spec:
   podSelector:
     matchLabels:

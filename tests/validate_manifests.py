@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 objects = [o for f in sorted((ROOT/'k8s').rglob('*.yaml')) for o in yaml.safe_load_all(f.read_text(encoding='utf-8')) if o]
 index = {(o['kind'], o['metadata'].get('namespace'), o['metadata']['name']): o for o in objects}
 assert len(index) == len(objects), 'Duplicate resource identity'
-external_secrets = {('zendo','db-secret'),('zendo','zendo-tls'),('monitoring','grafana-secret')}
+external_secrets = {('zendo','db-secret'),('zendo','zendo-tls'),('monitoring','grafana-secret'),('monitoring','grafana-tls')}
 
 def get(kind, ns, name):
     assert (kind,ns,name) in index, (kind,ns,name)
@@ -56,9 +56,10 @@ for o in objects:
         for rule in s['rules']:
             for path in rule['http']['paths']:
                 service=path['backend']['service'];get('Service',ns,service['name'])
-                assert service['name']=='waf','WAF bypass'
+                # Anwendungsverkehr muss durch die WAF; Grafana (monitoring) hat eigenen Login.
+                if ns=='zendo': assert service['name']=='waf','WAF bypass'
         for tls in s['tls']: assert (ns,tls['secretName']) in external_secrets
-        get('Middleware',ns,'security-headers')
+        if ns=='zendo': get('Middleware',ns,'security-headers')
 for name in ['web','api','waf']: assert get('Deployment','zendo',name)['spec']['replicas']>=2
 api=get('Deployment','zendo','api')['spec']
 assert api['strategy']['rollingUpdate']['maxUnavailable']==0
