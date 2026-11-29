@@ -1,0 +1,68 @@
+{
+  "requests": 10,
+  "ramp": 0.0,
+  "bytes_per_request": 5242880,
+  "elapsed": 0.929962494999927,
+  "success": 10,
+  "failed": 0,
+  "rejected": 0,
+  "status_codes": {
+    "200": 10
+  },
+  "throughput": 10.75288550482202,
+  "p50": 0.7740508509996289,
+  "p95": 0.8936878810018243,
+  "p99": 0.8936878810018243,
+  "results": [
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.5051686010010599
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.6754153429974394
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7105045740026981
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7574308389994258
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7740508509996289
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7695511559977604
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7845111619972158
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.7814146259988775
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.8287473199998203
+    },
+    {
+      "status": 200,
+      "ok": true,
+      "seconds": 0.8936878810018243
+    }
+  ]
+}

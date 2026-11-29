@@ -1,0 +1,46 @@
+[
+  {
+    "case": "web-10-0",
+    "exit_code": 0
+  },
+  {
+    "case": "web-100-1",
+    "exit_code": 0
+  },
+  {
+    "case": "web-1000-5",
+    "exit_code": 99
+  },
+  {
+    "case": "web-1000-1",
+    "exit_code": 0
+  },
+  {
+    "case": "normal-10-0",
+    "exit_code": 0
+  },
+  {
+    "case": "normal-100-1",
+    "exit_code": 0
+  },
+  {
+    "case": "normal-1000-5",
+    "exit_code": 99
+  },
+  {
+    "case": "large-10-0",
+    "exit_code": 0
+  },
+  {
+    "case": "large-100-1",
+    "exit_code": 0
+  },
+  {
+    "case": "large-allowed-1000-5",
+    "exit_code": 0
+  },
+  {
+    "case": "large-1000-5",
+    "exit_code": 0
+  }
+]

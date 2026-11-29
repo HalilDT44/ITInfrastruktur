@@ -2,7 +2,7 @@
 
 Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verlässlich auf hohe Auslastung und Ausfälle reagieren kann bzw. Probleme zuverlässig erkennt.
 
-> Stand der Selbstprüfung: 29.11.2026, geprüft gegen den aktuellen Aufbau (`k8s/app/`, `k8s/monitoring/`, `k8s/backup/`, `k8s/security/`). `[x]` heißt umgesetzt und belegt: Laufzeitnachweise stammen aus dem lokalen k3d-Lauf vom 14.11.2026 mit dem damaligen Einzeldatei-Aufbau `k8s/stack.yaml` (siehe `docs/PRUEFUNG.md`, `docs/evidence/`). Die Manifeste wurden seitdem nur aufgeteilt und sind offline mit `python tests/validate_manifests.py` geprüft (PASS). Ein erneuter Cluster-Lauf mit dem neuen Aufbau steht noch aus. `[ ]` heißt noch offen, Grund steht dahinter.
+> Stand der Selbstprüfung: 29.11.2026, geprüft gegen den aktuellen Aufbau (`k8s/app/`, `k8s/monitoring/`, `k8s/backup/`, `k8s/security/`). `[x]` heißt umgesetzt und belegt. Laufzeitnachweise stammen aus der erneuten Abnahme am 29.11.2026 mit dem neuen Aufbau in einem lokalen k3d-Cluster (siehe `docs/testergebnisse.md`, `docs/evidence/2026-11-29/`); nur der Sicherheitsscan stammt aus der Abnahme vom 14.11.2026 (`docs/PRUEFUNG.md`). Offline-Prüfung: `python tests/validate_manifests.py` (PASS). `[ ]` heißt noch offen, Grund steht dahinter.
 
 ## Anforderungen
 
@@ -34,24 +34,24 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
     - Der Web-Endpunkt zum Anzeigen der Webseite funktioniert:
         - [x] für 10 parallele Anfragen (0 Sekunden Ramp-up).
         - [x] für 100 parallele Anfragen (1 Sekunde Ramp-up).
-        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up).
+        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up). — *lokal mit angehobener Verbindungsgrenze des k3d-Loadbalancers (README); mit der Standardgrenze 1024 scheiterten 18 % am Loadbalancer, nicht an der Anwendung.*
         - [x] für 1000 parallele Anfragen (1 Sekunde Ramp-up).
-        - [x] für 1000 Anfragen pro Minuten über 10 Minuten.
+        - [x] für 1000 Anfragen pro Minuten über 10 Minuten. — *10001/10001, auch mit WAF-Scale-Down 8 → 2 während des Laufs. Ein erster Lauf während eines Scale-Downs hatte 19 Fehler; behoben durch `preStop`-Hook in `k8s/security/waf.yaml` (Details in `docs/testergebnisse.md`).*
     - Der Daten verarbeitende Web-Endpunkt funktioniert:
         - [x] für 10 parallele Anfragen (0 Sekunden Ramp-up, normale Requests).
         - [x] für 100 parallele Anfragen (1 Sekunde Ramp-up, normale Requests).
-        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, normale Requests).
+        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, normale Requests). — *wie oben: lokal mit angehobener k3d-Loadbalancer-Grenze.*
         - [x] für 10 parallele Anfragen (0 Sekunden Ramp-up, 5 MB Request Body).
         - [x] für 100 parallele Anfragen (1 Sekunde Ramp-up, 5 MB Request Body).
-        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, 5 MB Request Body, Requests dürfen bspw. mit HTTP 429 abgewiesen werden). — *nur mit vorab angewendetem `infrastructure/high-load.yaml`.*
-        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, 5 MB Request Body, Requests werden ordnungsgemäß beantwortet). — *nur mit vorab angewendetem `infrastructure/high-load.yaml`.*
+        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, 5 MB Request Body, Requests dürfen bspw. mit HTTP 429 abgewiesen werden). — *1000/1000 korrekt, keine Abweisung, ohne `infrastructure/high-load.yaml`; der HPA skalierte die WAF auf 8 Replikate.*
+        - [x] für 1000 parallele Anfragen (5 Sekunden Ramp-up, 5 MB Request Body, Requests werden ordnungsgemäß beantwortet). — *1000/1000 korrekt (SHA-256 geprüft). Lief direkt nach dem vorherigen Fall mit bereits hochskalierter WAF; für einen kalten Start vorab `infrastructure/high-load.yaml` anwenden.*
 - Verfügbarkeit (8 Punkte)  
     - [x] Der Ausfall eines Webservers für das Frontend beeinflusst nicht die Verfügbarkeit der Anwendung.
     - [x] Der Ausfall des Backend wird im Monitoring angezeigt.
-    - [ ] Bei Ausfall des Backend zeigt das Frontend eine passende Fehlermeldung. — *im Code umgesetzt (`frontend/app.js`, `connectionError`, Health-Abfrage alle 10 s); Health liefert bei API-Ausfall 502 (`docs/evidence/resilience.json`). Es fehlen noch die Sichtprüfung im Browser und ein Screenshot (API auf 0 skalieren).*
+    - [x] Bei Ausfall des Backend zeigt das Frontend eine passende Fehlermeldung. — *Banner „Datenbank oder Backend nicht verfügbar. Bitte erneut versuchen.“ mit „Erneut versuchen“-Button; Health 502, Webseite weiter 200 (`docs/evidence/frontend-api-down.png`, `2026-11-29/resilience.json`).*
     - [x] Der Ausfall des Datenbank wird im Monitoring angezeigt.
-    - [ ] Bei Ausfall der Datenbank zeigt das Frontend eine passende Fehlermeldung. — *wie oben; Health liefert bei DB-Ausfall 503 (`docs/evidence/resilience.json`). Es fehlen noch die Sichtprüfung im Browser und ein Screenshot (DB auf 0 skalieren).*
-    - [x] Bei Überlastung einzelner Dienste skaliert der Dienst horizontal (Scale-Out).
+    - [x] Bei Ausfall der Datenbank zeigt das Frontend eine passende Fehlermeldung. — *gleiches Banner; Health 503, Webseite weiter 200; nach Wiederanlauf „Mit Server verbunden“, Daten erhalten (`docs/evidence/frontend-db-down.png`, `frontend-api-up.png`).*
+    - [x] Bei Überlastung einzelner Dienste skaliert der Dienst horizontal (Scale-Out). — *WAF 2 → 8, API bis 4 Replikate während der Lasttests (Cluster-Events, `docs/testergebnisse.md`).*
     - [x] Ein **Rolling Update** des Backend-Deployments (Image-Wechsel) ist ohne Downtime möglich – kein Request geht während des Updates verloren.
     - [x] Ein **Rollback** auf die vorherige Version ist dokumentiert und funktioniert (`kubectl rollout undo` oder äquivalentes Vorgehen).
 - Monitoring (7 Punkte)
@@ -60,10 +60,10 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
           und unterscheiden sich inhaltlich
           (z. B. Readiness prüft DB-Verbindung, Liveness nur den Prozess).
     - [x] Die Services besitzen geeignete Abhängigkeiten um eine geordnete Start-Reihenfolge sicherzustellen.
-    - [x] Stürzt ein Container unerwartet ab wird dies erkannt und angezeigt.
-    - [x] Stürzt ein Container unerwartet ab wird dieser automatisch neu gestartet.
+    - [x] Stürzt ein Container unerwartet ab wird dies erkannt und angezeigt. — *Alarm `ContainerRestart` am 29.11. zugestellt (`docs/evidence/2026-11-29/notifications.log`).*
+    - [x] Stürzt ein Container unerwartet ab wird dieser automatisch neu gestartet. — *API/DB stürzten beim ersten Start mit leerem Secret ab und wurden von Kubernetes neu gestartet.*
     - [x] Überwachungslimits für die Container sind konfiguriert.
-    - [x] Benachrichtigungen werden versendet bei überschreiten von Überwachungslimits. — *Zustellung an den internen Notifier belegt (`docs/evidence/notifications.log`); ein externer Empfänger wird bei Bedarf in `k8s/monitoring/alerting.yaml` unter `webhook_configs` ergänzt.*
+    - [x] Benachrichtigungen werden versendet bei überschreiten von Überwachungslimits. — *Zustellung an den internen Notifier belegt (`BackendUnavailable`, `DatabaseUnavailable`, `ContainerRestart`, `PodNotReady` in `docs/evidence/2026-11-29/notifications.log`); ein externer Empfänger wird bei Bedarf in `k8s/monitoring/alerting.yaml` unter `webhook_configs` ergänzt.*
 - Security (7 Punkte)
     - [x] Dienste sind sinnvoll in verschiedenen Netzen isoliert.
     - [x] Kommunikation mit Endpunkten erfolgt SSL-Verschlüsselt (selbst-signiertes Zertifikat ist ausreichend).

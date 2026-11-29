@@ -1,0 +1,4 @@
+11m         Normal    SuccessfulRescale   horizontalpodautoscaler/waf   New size: 8; reason: Current number of replicas below Spec.MinReplicas
+11m         Normal    ScalingReplicaSet   deployment/waf                Scaled up replica set waf-c5b7b856c from 2 to 8
+6m43s       Normal    SuccessfulRescale   horizontalpodautoscaler/waf   New size: 2; reason: All metrics below target
+6m43s       Normal    ScalingReplicaSet   deployment/waf                Scaled down replica set waf-c5b7b856c from 8 to 2

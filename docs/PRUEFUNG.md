@@ -1,4 +1,4 @@
-> HISTORISCHER BESTAND vor dem Umbau (Stand 14.11.2026). Gemessen mit dem damaligen Einzeldatei-Aufbau (`k8s/stack.yaml`, erzeugt von `scripts/generate_infra.py`). Die Manifeste wurden inzwischen nach Komponenten in `k8s/app/`, `k8s/monitoring/`, `k8s/backup/` und `k8s/security/` aufgeteilt, die Testskripte nach `tests/load/` und `tests/availability/`. Historische Pfade unten beziehen sich auf den alten Aufbau. Ein erneuter Cluster-Lauf mit dem neuen Aufbau steht noch aus; offline geprüft mit `python tests/validate_manifests.py` (PASS, 29.11.2026).
+> HISTORISCHER BESTAND vor dem Umbau (Stand 14.11.2026). Gemessen mit dem damaligen Einzeldatei-Aufbau (`k8s/stack.yaml`, erzeugt von `scripts/generate_infra.py`). Die Manifeste wurden inzwischen nach Komponenten in `k8s/app/`, `k8s/monitoring/`, `k8s/backup/` und `k8s/security/` aufgeteilt, die Testskripte nach `tests/load/` und `tests/availability/`. Historische Pfade unten beziehen sich auf den alten Aufbau. Die erneute Abnahme mit dem neuen Aufbau vom 29.11.2026 steht in [testergebnisse.md](testergebnisse.md), Nachweise unter `evidence/2026-11-29/`.
 
 # Verifizierte Prüfergebnisse
 

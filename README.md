@@ -56,11 +56,19 @@ Danach die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.ya
 **Lokaler k3d-Testcluster ohne Registry:**
 
 ```powershell
-k3d cluster create zendo-lab --agents 2 -p "8443:443@loadbalancer"
+k3d cluster create zendo-validation --agents 1 -p "8443:443@loadbalancer"
+kubectl config current-context
 docker build -t zendo-web:1.0.0 frontend
-docker build -t zendo-api:1.0.1 backend
-k3d image import zendo-web:1.0.0 zendo-api:1.0.1 -c zendo-lab
+docker build -t zendo-api:1.0.0 backend
+docker tag zendo-api:1.0.0 zendo-api:1.0.1
+k3d image import zendo-web:1.0.0 zendo-api:1.0.0 zendo-api:1.0.1 -c zendo-validation
+docker exec k3d-zendo-validation-serverlb sh -ec "sed -i 's@worker_connections .*;@worker_connections 8192;@' /etc/confd/templates/nginx.tmpl /etc/nginx/nginx.conf; nginx -t; nginx -s reload"
 ```
+
+- Der Clustername `zendo-validation` ist Pflicht: Die Ausfall- und Skalierungsskripte unter `tests/availability/` und `scripts/scale_test.py` laufen nur im Kontext `k3d-zendo-validation`.
+- Beide API-Tags werden gebraucht: Die Manifeste nutzen `1.0.1`, `tests/availability/operations.py` nutzt `1.0.0`, `rolling_update.py` wechselt zwischen beiden.
+- Die letzte Zeile hebt die Verbindungsgrenze des k3d-Loadbalancers von 1024 auf 8192 an. Ohne sie scheitern die Lastfälle mit 1000 Anfragen in 5 s teilweise mit `connection reset`/`EOF`, obwohl die Anwendung keinen Fehler liefert.
+- Zeigt `kubectl` einen Timeout zu `host.docker.internal:<port>`, den API-Server direkt eintragen: `kubectl config set-cluster k3d-zendo-validation --server=https://127.0.0.1:<port>` (Port aus `docker ps`, Zeile `serverlb`, `->6443`).
 
 ### 2. Secrets anlegen (einmalig)
 
@@ -77,6 +85,10 @@ kubectl -n zendo create secret tls zendo-tls --cert=.secrets/zendo.crt --key=.se
 kubectl -n monitoring create secret tls grafana-tls --cert=.secrets/grafana.crt --key=.secrets/grafana.key
 ```
 
+Kontrolle: `kubectl -n zendo get secrets` und `kubectl -n monitoring get secrets` müssen in der Spalte `DATA` bei `db-secret`/`grafana-secret` den Wert 1 und bei den TLS-Secrets 2 zeigen. Ein leeres Secret (`DATA 0`) lässt API und DB beim Start abstürzen (`FileNotFoundError: /run/secrets/db_password`). Dann Secret löschen, neu anlegen und `kubectl -n zendo rollout restart deployment/api` ausführen.
+
+Unter Windows ist `openssl` meist nur mit Git installiert und in PowerShell nicht im Pfad: `& "C:\Program Files\Git\ucrt64\bin\openssl.exe" req …` verwenden (oder die Zeilen in Git Bash ausführen).
+
 Bei Wiederherstellung einer vorhandenen DB muss ihr bisheriges Passwort verwendet werden: `.secrets/db_password` nicht unabhängig von den Daten neu generieren.
 
 ### 3. Stack starten
@@ -88,7 +100,7 @@ kubectl -n zendo rollout status deployment/api --timeout=300s
 kubectl -n zendo get pods
 ```
 
-`kubectl apply -R -f k8s/` ist idempotent und startet den gesamten Stack deklarativ. Die Namespaces stehen in `k8s/app/00-namespace.yaml` und werden zuerst angewendet. Tabellen legt das Backend beim Start automatisch und wiederholbar an; der initContainer `wait-for-db` sorgt für die Reihenfolge DB → API.
+`kubectl apply -R -f k8s/` ist idempotent und startet den gesamten Stack deklarativ. Die Namespaces stehen in `k8s/app/00-namespace.yaml` und werden zuerst angewendet. Tabellen legt das Backend beim Start automatisch und wiederholbar an; ist die DB noch nicht erreichbar, versucht es die Verbindung bis zu 60-mal im Abstand von 2 s, und die Startup-Probe gewährt bis zu 300 s.
 
 ### 4. Aufrufen
 
@@ -173,7 +185,7 @@ flowchart LR
   P[Prometheus + kube-state-metrics] -->|Ausfall / Restart / Limits| AM[Alertmanager → Notifier oder externer Webhook]
 ```
 
-Start-Reihenfolge DB → API → Web → WAF: Der initContainer `wait-for-db` im API-Pod blockiert per `pg_isready`, bis PostgreSQL Verbindungen annimmt. Danach legt die API die Tabellen an und wird erst nach erfolgreicher Initialisierung *ready*. Web und WAF erhalten über ihre Services nur bereite Pods. Spätere DB-Neustarts fängt die Wiederholungsschleife im Backend ab. Nginx behält bei API-Ausfall die statische Oberfläche erreichbar; fehlgeschlagene API-Requests werden sichtbar gemeldet. Startup-Probe gewährt der API Initialisierungszeit. Readiness nimmt einen Pod aus dem Load Balancing; Liveness startet einen hängenden Prozess neu. DB-Liveness prüft den Prozess mit pg_isready, DB-Readiness führt authentifiziert SQL aus. Web-Liveness liefert einen Prozessstatus, Readiness prüft index.html. Monitoring nutzt jeweils Health- und Ready-Endpunkte; Grafana TCP vs. DB-Health.
+Start-Reihenfolge DB → API → Web → WAF: Die API versucht beim Start bis zu 60-mal im Abstand von 2 s, PostgreSQL zu erreichen (`backend/main.py`, `lifespan`); die Startup-Probe gewährt bis zu 300 s. Danach legt die API die Tabellen an und wird erst nach erfolgreicher Initialisierung *ready*. Web und WAF erhalten über ihre Services nur bereite Pods. Spätere DB-Neustarts fängt die Wiederholungsschleife im Backend ab. Nginx behält bei API-Ausfall die statische Oberfläche erreichbar; fehlgeschlagene API-Requests werden sichtbar gemeldet. Startup-Probe gewährt der API Initialisierungszeit. Readiness nimmt einen Pod aus dem Load Balancing; Liveness startet einen hängenden Prozess neu. DB-Liveness prüft den Prozess mit pg_isready, DB-Readiness führt authentifiziert SQL aus. Web-Liveness liefert einen Prozessstatus, Readiness prüft index.html. Monitoring nutzt jeweils Health- und Ready-Endpunkte; Grafana TCP vs. DB-Health.
 
 ## Monitoring und Alarmierung
 
@@ -218,7 +230,7 @@ Backups laufen alle 6 Stunden als CronJob mit pg_dump -Fc, atomarem Umbenennen u
 
 ## Last-, Ausfall- und Sicherheitstests
 
-Integrationstest: `python tests/integration.py https://zendo.local` (lokal mit :8443). Er schreibt normale Dateneingänge, erhält vorhandene Workspace-Inhalte und prüft Konflikte, 10 parallele 5-MiB-Requests und echte PDF-Antworten mit Mindestlaufzeit.
+Integrationstest: `python tests/integration.py https://zendo.local` (lokal mit :8443). Zeigt `zendo.local` in der hosts-Datei nicht auf 127.0.0.1 (z. B. ohne Admin-Rechte), vorher `$env:ZENDO_RESOLVE_LOCAL='1'` setzen; das Skript löst `zendo.local` dann selbst auf 127.0.0.1 auf. Für curl: `--resolve zendo.local:8443:127.0.0.1`, für den Browser: Edge/Chrome mit `--host-resolver-rules="MAP zendo.local 127.0.0.1, MAP grafana.zendo.local 127.0.0.1"` starten. Er schreibt normale Dateneingänge, erhält vorhandene Workspace-Inhalte und prüft Konflikte, 10 parallele 5-MiB-Requests und echte PDF-Antworten mit Mindestlaufzeit.
 
 Mit Docker: `./scripts/load-matrix.ps1 -BaseUrl https://zendo.local`. Die großen Bodies werden von einem speichersparenden Python-Streaming-Generator gesendet, die übrigen Fälle mit k6. Die Matrix deckt alle Web-/Daten-Endpunkte aus der Bewertung ab: 10/0 s, 100/1 s, 1000/5 s, Web zusätzlich 1000/1 s und 1000/min für 10 min. Große Bodies sind jeweils 5 MiB; der strenge Test verlangt HTTP 200 auch bei 1000 Requests (damit zugleich strenger als der Fall, der 429 erlaubt). Rohdaten stehen unter artifacts/load. Host, Netzwerk und Lastgenerator müssen >5 GiB pro großem Test übertragen können; Timeouts und Ressourcen entsprechend auf Basis von Messungen dimensionieren.
 
@@ -232,7 +244,7 @@ Lokale vollständige Matrix ohne Windows-Portforward als zusätzlichen Engpass:
 python scripts/load_docker.py --base-url https://zendo.local --network k3d-zendo-validation --loadbalancer k3d-zendo-validation-serverlb
 ```
 
-Das lokale Setup hebt die Verbindungsgrenze des k3d-Loadbalancers auf 8192 an. `infrastructure/traefik-k3s.yaml` konfiguriert 300-s-Timeouts für große Uploads. Bei eigenen k3s-Clustern vorab mit dem Betriebsteam abstimmen und per `kubectl apply -f infrastructure/traefik-k3s.yaml` anwenden; bestehende Traefik HelmChartConfig-Werte zusammenführen. Dies ist eine clusterweite Infrastrukturkonfiguration, kein App-Deployment.
+Für lokale Lasttests muss die Verbindungsgrenze des k3d-Loadbalancers auf 8192 angehoben sein (Befehl unter „1. Images bereitstellen“). `infrastructure/traefik-k3s.yaml` konfiguriert 300-s-Timeouts für große Uploads. Bei eigenen k3s-Clustern vorab mit dem Betriebsteam abstimmen und per `kubectl apply -f infrastructure/traefik-k3s.yaml` anwenden; bestehende Traefik HelmChartConfig-Werte zusammenführen. Dies ist eine clusterweite Infrastrukturkonfiguration, kein App-Deployment.
 
 Automatisierter Skalierungsvergleich im lokalen Testcluster: `python scripts/scale_test.py`. Er verwendet 16 virtuelle Nutzer über 30 Sekunden, vier gleichzeitige Berichte pro Pod und wertet erfolgreiche Berichte separat von kontrollierten 429-Antworten aus. Währenddessen keine zusätzlichen Großlasttests starten.
 
@@ -256,6 +268,6 @@ Die Images laufen Non-Root; die eigenen App-Container und Monitoring verwenden r
 
 ## Abgabe und Nachweise
 
-[Anforderungsmatrix](docs/ANFORDERUNGEN.md) · [Tatsächliche Prüfergebnisse](docs/PRUEFUNG.md)
+[Bewertungskriterien mit Selbstprüfung](docs/bewertungskriterien.md) · [Anforderungsmatrix](docs/ANFORDERUNGEN.md) · [Aktuelle Testergebnisse 29.11.2026](docs/testergebnisse.md) · [Historische Prüfergebnisse 14.11.2026](docs/PRUEFUNG.md)
 
 Quellen: [Kubernetes Probes](https://kubernetes.io/docs/concepts/workloads/pods/probes/), [Rolling Updates](https://kubernetes.io/docs/tasks/run-application/update-deployment-rolling/), [Prometheus Konfiguration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/), [Alertmanager](https://prometheus.io/docs/alerting/latest/configuration/), [OWASP CRS Container](https://github.com/coreruleset/modsecurity-crs-docker).

@@ -89,6 +89,14 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
+        # Routing-Drain beim Scale-Down/Update: 10 s warten, bis Service/Ingress den Pod
+        # entfernt haben; danach beendet SIGQUIT (STOPSIGNAL des Images) nginx geordnet.
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sleep
+              - '10'
         # Begrenze Nginx-Worker anhand des Container-CPU-Limits (statt aller Host-CPUs).
         env:
         - name: NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE

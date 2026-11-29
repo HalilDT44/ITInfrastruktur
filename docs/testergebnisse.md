@@ -1,0 +1,76 @@
+# Testergebnisse – neuer Aufbau (k8s/app, monitoring, backup, security)
+
+Stand: **29.11.2026**. Erneute Abnahme nach der Aufteilung der Manifeste in `k8s/app/`, `k8s/monitoring/`, `k8s/backup/` und `k8s/security/`. Die historischen Ergebnisse vom 14.11.2026 (alter Einzeldatei-Aufbau `k8s/stack.yaml`) stehen weiterhin in [PRUEFUNG.md](PRUEFUNG.md).
+
+## Umgebung
+
+Lokaler, isolierter k3d-Cluster `zendo-validation` (k3d v5.9.0, ein Server, ein Agent), Docker Desktop mit 16 CPUs und ca. 7,5 GiB RAM, kubectl v1.34.1, Windows 11. Ingress per Loadbalancer auf `https://zendo.local:8443`, selbstsigniertes Zertifikat. Images lokal gebaut und importiert (`zendo-web:1.0.0`, `zendo-api:1.0.0` und `zendo-api:1.0.1`). Secrets nach README, Abschnitt „Kubernetes starten“ → „2. Secrets anlegen“.
+
+Die Ergebnisse gelten für diese Umgebung; auf dem Gruppencluster ist nach Image-Push eine erneute Abnahme erforderlich.
+
+## Ergebnisse
+
+Nachweise unter `docs/evidence/2026-11-29/` bzw. `docs/evidence/`.
+
+| Prüfung | Ergebnis | Nachweis |
+|---|---|---|
+| Offline-Prüfung der Manifeste | `validate_manifests.py`: PASS, 64 Ressourcen | Ausgabe des Skripts |
+| Deklarativer Start `kubectl apply -R -f k8s/` | alle Pods in `zendo` und `monitoring` Running/Ready (db, api ×2, web ×2, waf ×2, prometheus, kube-state-metrics, grafana, alertmanager, notifier) | `kubectl get pods -A` |
+| Health-URL `/api/health` | `{"status":"ready","database":"up"}` | curl |
+| Webseite `/` | HTTP 200 | curl |
+| WAF blockiert XSS-Muster `/?q=<script>alert(1)</script>` | HTTP 403 | curl |
+| Integrationstest `tests/integration.py` | PASS: Web, Liveness/Readiness, Workspace lesen/schreiben, Optimistic Locking, 10 parallele 5-MiB-Uploads, echte PDF ≥ 1 s | Ausgabe des Skripts |
+| API-Ausfall (API auf 0 Replikate) | Health 502, Webseite weiterhin 200; Alarm `BackendUnavailable` (firing, danach resolved) zugestellt | resilience.json, notifications.log |
+| DB-Ausfall (DB auf 0 Replikate) | Health 503, Webseite weiterhin 200; Alarm `DatabaseUnavailable` (firing) zugestellt | resilience.json, notifications.log |
+| Frontend-Fehlermeldung bei API-/DB-Ausfall | Banner „Datenbank oder Backend nicht verfügbar. Bitte erneut versuchen.“ mit Button „Erneut versuchen“, Status „Nicht verbunden“; nach Wiederanlauf „Mit Server verbunden“, Daten erhalten | `docs/evidence/frontend-api-down.png`, `frontend-db-down.png`, `frontend-api-up.png` |
+| DB-Persistenz | Workspace nach Löschen und Neustart von `db-0` unverändert | resilience.json |
+| Ausfall eines Frontend-Pods | 168 Anfragen während Pod-Löschung, 0 Fehler | resilience.json |
+| Rolling Update API 1.0.0 → 1.0.1 + Rollback | 92 PDF-Anfragen während Update, **0 Fehler**; `rollout undo` erfolgreich | rolling-update.json |
+| Containerabsturz wird erkannt | Alarm `ContainerRestart` zugestellt (beim ersten Start stürzten API/DB wegen leerem Secret ab; Kubernetes startete sie automatisch neu) | notifications.log |
+| NetworkPolicy | Verbindung aus nicht berechtigtem Pod zur DB gesperrt | network-denial-validation.log |
+| Backup + Restore | CronJob `backup` manuell ausgelöst; Dump in separate Datenbank eingespielt | restore-validation.log |
+| Lasttests (Fälle 1–12) | siehe nächster Abschnitt | `docs/evidence/2026-11-29/load/` |
+
+## Lasttests
+
+Ausgeführt mit `scripts/load_docker.py` aus dem Docker-Netz des Clusters (`--network k3d-zendo-validation --loadbalancer k3d-zendo-validation-serverlb`); k6 für Web- und normale Requests, `tests/load/large_load.py` (Streaming, SHA-256-Prüfung) für 5-MiB-Bodies. Das Hochlastprofil `infrastructure/high-load.yaml` war **nicht** angewendet; die WAF lief mit dem regulären HPA (2–8 Replikate).
+
+| Fall | Endpunkt / Last | Anfragen | Fehler | p95 | Ergebnis |
+|---|---|---|---|---|---|
+| 1 | Web, 10 parallel, 0 s Ramp-up | 10 | 0 | 58 ms | ✅ |
+| 2 | Web, 100 parallel, 1 s | 100 | 0 | 14 ms | ✅ |
+| 3 | Web, 1000 parallel, 5 s | 1000 | 0 | 17 ms | ✅ (nach LB-Anpassung, s. u.) |
+| 4 | Web, 1000 parallel, 1 s | 1000 | 0 | 1270 ms | ✅ |
+| 5 | Web, 1000/min über 10 min | 10001 | 0 | 7 ms | ✅ auch mit WAF-Scale-Down 8 → 2 während des Laufs (3. Lauf, nach Fix); 1. Lauf 19 Fehler, s. u. |
+| 6 | Daten, 10 parallel, 0 s | 10 | 0 | 298 ms | ✅ |
+| 7 | Daten, 100 parallel, 1 s | 100 | 0 | 15 ms | ✅ |
+| 8 | Daten, 1000 parallel, 5 s | 1000 | 0 | 458 ms | ✅ (nach LB-Anpassung, s. u.) |
+| 9 | 5 MiB, 10 parallel, 0 s | 10 | 0 | 0,89 s | ✅ |
+| 10 | 5 MiB, 100 parallel, 1 s | 100 | 0 | 8,7 s | ✅ |
+| 11 | 5 MiB, 1000 parallel, 5 s, 429 erlaubt | 1000 | 0 (0 abgewiesen) | 96 s | ✅ |
+| 12 | 5 MiB, 1000 parallel, 5 s, alle korrekt beantwortet | 1000 | 0 | 87 s | ✅ |
+
+Bei den 5-MiB-Fällen wurde jede Antwort per Länge und SHA-256 geprüft. Durchsatz jeweils ca. 10 Uploads/s (ca. 50 MiB/s).
+
+**k3d-Loadbalancer-Grenze (Fälle 3 und 8):** Im ersten Lauf scheiterten 180 bzw. 262 von 1000 Anfragen mit `connection reset by peer` bzw. `EOF` am k3d-Loadbalancer, ohne einen einzigen HTTP-Fehlercode der Anwendung. Ursache ist `worker_connections 1024` im nginx des k3d-Loadbalancers, also eine Grenze der lokalen Testumgebung. Nach Anheben auf 8192 bestanden beide Fälle mit 0 Fehlern. Befehl:
+
+```powershell
+docker exec k3d-zendo-validation-serverlb sh -ec "sed -i 's@worker_connections .*;@worker_connections 8192;@' /etc/confd/templates/nginx.tmpl /etc/nginx/nginx.conf; nginx -t; nginx -s reload"
+```
+
+Rohdaten beider Läufe: `*-limit1024.json` und `*-limit8192.json`.
+
+**Dauerlast (Fall 5) und WAF-Scale-Down – gefunden und behoben:** Der erste Lauf direkt nach den 5-MiB-Fällen ergab 19 von 10001 Fehlern (0,19 %; p95 8 ms, max. 27,7 s). Laut Cluster-Events skalierte der HPA die WAF während des Laufs von 8 über 6 und 3 auf 2 Replikate herunter. Die beendeten WAF-Pods brachen laufende Anfragen ab. Ursache: Der WAF-Container in `k8s/security/waf.yaml` hat im Gegensatz zur API (`k8s/app/03-backend.yaml`, `preStop` mit 10 s Wartezeit) keinen `preStop`-Hook; der Pod beendet sich, bevor er aus dem Service-Routing genommen ist. Der zweite Lauf mit stabil 2 WAF-Replikaten (kein Scale-Down) ergab 10000 Anfragen, 0 Fehler, p95 7 ms. **Fix:** `preStop`-Hook mit 10 s Wartezeit für den WAF-Container in `k8s/security/waf.yaml`, analog zur API. Das Image beendet nginx danach per `SIGQUIT` (STOPSIGNAL des Images) geordnet; `terminationGracePeriodSeconds: 75` war bereits gesetzt.
+
+**Nachtest (3. Lauf, 20:44–20:54):** WAF vorab per `infrastructure/high-load.yaml` auf 8 Replikate skaliert, Dauerlast gestartet, dann das HPA-Minimum per `kubectl -n zendo patch hpa waf` auf 2 zurückgesetzt. Der HPA skalierte um ca. 20:50 während der Last von 8 auf 2 herunter (6 Pods beendet). Ergebnis: 10001 Anfragen, **0 Fehler**, p95 7 ms, max. 19 ms. Rohdaten: `web-soak-run1-scaledown.json` (vorher), `web-soak-run2.json` (stabil 2 Replikate), `web-soak-run3-prestop-scaledown.json` und `web-soak-run3-waf-events.txt` (nachher).
+
+**Nebenbefund, noch offen:** `k8s/security/waf.yaml` und `k8s/app/03-backend.yaml` setzen `replicas: 2` im Deployment, obwohl ein HPA die Replikatzahl verwaltet. Jedes `kubectl apply` der Datei setzt die Replikate daher sofort auf 2 zurück und umgeht die 180-s-Stabilisierung des HPA (beobachtet: 8 → 2 in derselben Minute). Unter Last kann ein Redeploy so abrupt Kapazität entfernen. Übliche Abhilfe: `replicas` aus Deployments entfernen, die ein HPA steuert.
+
+**Scale-Out:** Während der 5-MiB-Fälle skalierte der HPA die WAF von 2 auf 8 Replikate (`kubectl -n zendo get hpa waf`: 8 aktuelle Replikate). Fall 12 lief direkt nach Fall 11; die WAF war daher vermutlich schon hochskaliert (der genaue Replikatstand zu Beginn von Fall 12 wurde nicht protokolliert). Ohne vorherige Last bzw. ohne `high-load.yaml` ist ein kalter Start mit 2 WAF-Pods für Fall 12 nicht geprüft.
+
+## Beobachtungen und Bedingungen
+
+- **Alarm-Laufzeit:** `resilience.py` liest das Notifier-Log 60 s nach dem Ausfall. Für den API-Ausfall kam `BackendUnavailable` erst danach an und steht deshalb im Log der DB-Phase. Der Alarm wird also zugestellt, braucht aber länger als 60 s (Regel-Haltezeit 30 s + Scrape-Intervall + Alertmanager-Gruppenwartezeit).
+- **Leere Secrets beim ersten Versuch:** Zwei `create secret`-Befehle liefen ohne `--from-file` und erzeugten leere Secrets (`DATA 0`). Die API brach mit `FileNotFoundError: /run/secrets/db_password` ab. Nach dem Neuanlegen und `rollout restart` lief alles. Kontrolle nach dem Anlegen: `kubectl get secret` muss in der Spalte `DATA` den Wert 1 (bzw. 2 bei TLS) zeigen.
+- **Kein initContainer `wait-for-db`:** `k8s/app/03-backend.yaml` enthält keinen. Die API startet bei nicht erreichbarer DB neu, bis die DB bereit ist; die Startup-Probe erlaubt bis zu 300 s.
+- **Windows-Hinweise:** Wenn k3d `host.docker.internal` als API-Server einträgt, ist der Cluster unter Umständen nicht erreichbar → `kubectl config set-cluster k3d-zendo-validation --server=https://127.0.0.1:<port>`. Ohne Admin-Rechte für die hosts-Datei: `curl --resolve zendo.local:8443:127.0.0.1`, `ZENDO_RESOLVE_LOCAL=1` für `tests/integration.py`, Browser mit `--host-resolver-rules="MAP zendo.local 127.0.0.1"`.
