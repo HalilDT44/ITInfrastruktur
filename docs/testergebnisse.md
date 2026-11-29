@@ -19,7 +19,8 @@ Nachweise unter `docs/evidence/2026-11-29/` bzw. `docs/evidence/`.
 | Health-URL `/api/health` | `{"status":"ready","database":"up"}` | curl |
 | Webseite `/` | HTTP 200 | curl |
 | WAF blockiert XSS-Muster `/?q=<script>alert(1)</script>` | HTTP 403 | curl |
-| Integrationstest `tests/integration.py` | PASS: Web, Liveness/Readiness, Workspace lesen/schreiben, Optimistic Locking, 10 parallele 5-MiB-Uploads, echte PDF ≥ 1 s | Ausgabe des Skripts |
+| Integrationstest `tests/integration.py` | PASS: Web, Liveness/Readiness, Workspace lesen/schreiben, Optimistic Locking, 10 parallele 5-MiB-Uploads, echte PDF ≥ 1 s (erneut PASS nach Wechsel des Web-Images auf nginx 1.31.7) | Ausgabe des Skripts |
+| Sicherheitsscan eigene Images (`scripts/scan.ps1`, Trivy, Schweregrad CRITICAL) | Web (`zendo-web:1.0.0`, Alpine 3.24, nginx 1.31.7): 0 kritisch. API (`zendo-api:1.0.0`, Debian 13.8): 0 kritisch. Erster Scan des Web-Images: 5 kritisch, s. u. | scan-web.json, scan-api.json, scan-web-before-fix.json |
 | API-Ausfall (API auf 0 Replikate) | Health 502, Webseite weiterhin 200; Alarm `BackendUnavailable` (firing, danach resolved) zugestellt | resilience.json, notifications.log |
 | DB-Ausfall (DB auf 0 Replikate) | Health 503, Webseite weiterhin 200; Alarm `DatabaseUnavailable` (firing) zugestellt | resilience.json, notifications.log |
 | Frontend-Fehlermeldung bei API-/DB-Ausfall | Banner „Datenbank oder Backend nicht verfügbar. Bitte erneut versuchen.“ mit Button „Erneut versuchen“, Status „Nicht verbunden“; nach Wiederanlauf „Mit Server verbunden“, Daten erhalten | `docs/evidence/frontend-api-down.png`, `frontend-db-down.png`, `frontend-api-up.png` |
@@ -69,6 +70,12 @@ Rohdaten beider Läufe: `*-limit1024.json` und `*-limit8192.json`.
 **Scale-Out:** Während der 5-MiB-Fälle skalierte der HPA die WAF von 2 auf 8 Replikate (`kubectl -n zendo get hpa waf`: 8 aktuelle Replikate). Fall 12 lief direkt nach Fall 11; die WAF war daher vermutlich schon hochskaliert (der genaue Replikatstand zu Beginn von Fall 12 wurde nicht protokolliert). Ohne vorherige Last bzw. ohne `high-load.yaml` ist ein kalter Start mit 2 WAF-Pods für Fall 12 nicht geprüft.
 
 ## Beobachtungen und Bedingungen
+
+- **Sicherheitsscan – Regression gefunden und behoben:** Der erste Scan am 29.11. fand 5 kritische Schwachstellen im Web-Image: CVE-2026-111497 (brotli-libs 1.2.0-r1) sowie CVE-2026-113425, -121810, -123007 und -123633 (nginx 1.30.6). Ursachen:
+  - Beim Umbau war `RUN apk upgrade --no-cache` aus dem Frontend-Dockerfile verloren gegangen. Diese Zeile hatte die brotli-Lücke bereits am 14.11. behoben (`PRUEFUNG.md`). Sie ist in `frontend/Dockerfile` wieder ergänzt.
+  - nginx stammt im Basisimage aus dem nginx.org-Repository und wird von `apk upgrade` nicht aktualisiert. Das aktuelle `nginx-unprivileged:stable-alpine` (Build vom 19.10.2026) liefert noch nginx 1.30.6; die Korrektur kommt erst mit 1.30.7, wofür es noch kein Image gibt. Das Web-Image basiert deshalb jetzt auf `nginxinc/nginx-unprivileged:1.31-alpine` (Mainline, nginx 1.31.7), das keine kritischen nginx-Befunde hat. Sobald ein stable-Image ≥ 1.30.7 existiert, ist ein Wechsel zurück möglich.
+
+  Danach: 0 kritische Befunde in beiden Images; Integrationstest mit dem neuen Web-Image PASS. Scans gelten für den Datenbankstand vom 29.11.2026; vor der Abgabe erneut ausführen.
 
 - **Alarm-Laufzeit:** `resilience.py` liest das Notifier-Log 60 s nach dem Ausfall. Für den API-Ausfall kam `BackendUnavailable` erst danach an und steht deshalb im Log der DB-Phase. Der Alarm wird also zugestellt, braucht aber länger als 60 s (Regel-Haltezeit 30 s + Scrape-Intervall + Alertmanager-Gruppenwartezeit).
 - **Leere Secrets beim ersten Versuch:** Zwei `create secret`-Befehle liefen ohne `--from-file` und erzeugten leere Secrets (`DATA 0`). Die API brach mit `FileNotFoundError: /run/secrets/db_password` ab. Nach dem Neuanlegen und `rollout restart` lief alles. Kontrolle nach dem Anlegen: `kubectl get secret` muss in der Spalte `DATA` den Wert 1 (bzw. 2 bei TLS) zeigen.

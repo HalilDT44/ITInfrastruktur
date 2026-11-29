@@ -2,7 +2,7 @@
 
 Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verlässlich auf hohe Auslastung und Ausfälle reagieren kann bzw. Probleme zuverlässig erkennt.
 
-> Stand der Selbstprüfung: 29.11.2026, geprüft gegen den aktuellen Aufbau (`k8s/app/`, `k8s/monitoring/`, `k8s/backup/`, `k8s/security/`). `[x]` heißt umgesetzt und belegt. Laufzeitnachweise stammen aus der erneuten Abnahme am 29.11.2026 mit dem neuen Aufbau in einem lokalen k3d-Cluster (siehe `docs/testergebnisse.md`, `docs/evidence/2026-11-29/`); nur der Sicherheitsscan stammt aus der Abnahme vom 14.11.2026 (`docs/PRUEFUNG.md`). Offline-Prüfung: `python tests/validate_manifests.py` (PASS). `[ ]` heißt noch offen, Grund steht dahinter.
+> Stand der Selbstprüfung: 29.11.2026, geprüft gegen den aktuellen Aufbau (`k8s/app/`, `k8s/monitoring/`, `k8s/backup/`, `k8s/security/`). `[x]` heißt umgesetzt und belegt. Laufzeitnachweise stammen aus der erneuten Abnahme am 29.11.2026 mit dem neuen Aufbau in einem lokalen k3d-Cluster (siehe `docs/testergebnisse.md`, `docs/evidence/2026-11-29/`). Offline-Prüfung: `python tests/validate_manifests.py` (PASS). `[ ]` heißt noch offen, Grund steht dahinter.
 
 ## Anforderungen
 
@@ -74,6 +74,6 @@ Ziel der Belegarbeit ist die Entwicklung einer IT-Infrastruktur, welche verläss
     - [x] Container laufen als **Non-Root-User** (`runAsNonRoot: true` oder `USER` im Dockerfile).
 - Sonstiges (4 Punkte)
     - [x] Die Infrastruktur enthält eine Web-Application-Firewall (WAF)
-    - [x] Für die eigenen erstellen Docker-Images wurde ein Sicherheitsscan durchgeführt und dokumentiert.
-    - [x] Der Sicherheitsscan findet keine kritischen Schwachstellen.
+    - [x] Für die eigenen erstellen Docker-Images wurde ein Sicherheitsscan durchgeführt und dokumentiert. — *Trivy über `scripts/scan.ps1` am 29.11.2026 (`docs/evidence/2026-11-29/scan-web.json`, `scan-api.json`).*
+    - [x] Der Sicherheitsscan findet keine kritischen Schwachstellen. — *0 kritisch in Web und API. Der erste Scan fand 5 kritische Befunde im Web-Image (verlorenes `apk upgrade`, nginx 1.30.6); behoben durch `apk upgrade` und Basisimage `nginx-unprivileged:1.31-alpine` (Details in `docs/testergebnisse.md`). Vor der Abgabe erneut scannen.*
     - [x] Ein automatisiertes Datenbank-Backup für die Datenbank ist eingerichtet.
