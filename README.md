@@ -233,9 +233,17 @@ kubectl -n monitoring logs deployment/notifier --tail=20
 
 ## Betrieb, Updates und Backups
 
-Web, API und WAF starten mit zwei Replikaten. API und WAF skaliert je ein HPA CPU-basiert (Ziel 65 % des Requests) zwischen zwei und acht Replikaten; das Web-Frontend (statische Dateien) bleibt fest bei zwei. Ressourcenrequests und -limits sind für jeden Container gesetzt. PDBs für Web, API und WAF schützen gegen gleichzeitige freiwillige Ausfälle, ersetzen jedoch keine Ausfallsicherheit bei zu wenigen Nodes. API und WAF warten vor dem Beenden 10 s (`preStop`), damit beim Herunterskalieren und bei Updates keine laufenden Requests verloren gehen.
+Das Web-Frontend (statische Dateien) läuft fest mit zwei Replikaten (`replicas: 2`). API und WAF haben kein `replicas`-Feld: Ihre Replikatzahl verwaltet allein je ein HPA, CPU-basiert (Ziel 65 % des Requests) zwischen zwei und acht Replikaten. Ressourcenrequests und -limits sind für jeden Container gesetzt. PDBs für Web, API und WAF schützen gegen gleichzeitige freiwillige Ausfälle, ersetzen jedoch keine Ausfallsicherheit bei zu wenigen Nodes. API und WAF warten vor dem Beenden 10 s (`preStop`), damit beim Herunterskalieren und bei Updates keine laufenden Requests verloren gehen.
 
-Hinweis: Die Deployments von API und WAF setzen zusätzlich `replicas: 2`. Ein erneutes `kubectl apply` dieser Dateien setzt eine hochskalierte Replikatzahl daher sofort auf 2 zurück; unter Last stattdessen nur die geänderte Ressource anwenden bzw. den HPA anpassen (`docs/testergebnisse.md`, Nebenbefund).
+Weil API und WAF kein `replicas`-Feld haben, ändert ein erneutes `kubectl apply` ihre aktuelle Replikatzahl nicht; der HPA skaliert unter Last ungestört weiter. Bei einer Neuinstallation startet das Deployment zunächst mit einem Pod, der HPA erhöht innerhalb von etwa 15 s auf zwei. **Einmalig auf einem Cluster, auf dem die alten Manifeste (mit `replicas: 2`) bereits angewendet wurden:** vor dem nächsten `apply` die gespeicherte Konfiguration aktualisieren, sonst entfernt `kubectl apply` das Feld und setzt die Deployments kurzzeitig auf einen Pod:
+
+```powershell
+kubectl apply set-last-applied -f k8s/app/03-backend.yaml
+kubectl apply set-last-applied -f k8s/security/waf.yaml
+kubectl apply -R -f k8s/
+```
+
+Image-Update und Rollback der API:
 
 ```powershell
 kubectl -n zendo set image deployment/api api=ghcr.io/halildt44/zendo-api:1.0.1
@@ -257,7 +265,7 @@ Mit Docker: `./scripts/load-matrix.ps1 -BaseUrl https://zendo.local`. Die große
 
 > **Wichtig vor den 1000 × 5-MiB-Tests:** Ohne diesen Schritt können die zwei Standard-WAF-Pods beim Kaltstart an ihr Speicherlimit stoßen.
 
-Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/high-load.yaml` ausführen und acht bereite WAF-Pods abwarten (`kubectl -n zendo rollout status deployment/waf`). HPA reagiert nicht innerhalb eines 5-Sekunden-Bursts; ohne vorbereitete Kapazität kann der Kaltstart die WAF-Speicherlimits überschreiten. Nach dem Test die normalen HPA-Grenzen wiederherstellen: `kubectl -n zendo patch hpa waf -p '{\"spec\":{\"minReplicas\":2}}'` (der HPA skaliert dann schrittweise herunter; ein erneutes `kubectl apply -f k8s/security/waf.yaml` würde sofort auf 2 kürzen). Das binäre, ausschließlich gehashte Ingestion-Format wird auf `/api/submissions` von der WAF nur anhand der Header geprüft; Request-Body-Prüfung ist dort zur Streaming-Unterstützung gezielt deaktiviert. Die vollständigen CRS-Inhaltsregeln bleiben auf Workspace, Berichten und übrigen Routen aktiv.
+Für den strengen 1000 × 5-MiB-Test zuerst `kubectl apply -f infrastructure/high-load.yaml` ausführen und acht bereite WAF-Pods abwarten (`kubectl -n zendo rollout status deployment/waf`). HPA reagiert nicht innerhalb eines 5-Sekunden-Bursts; ohne vorbereitete Kapazität kann der Kaltstart die WAF-Speicherlimits überschreiten. Nach dem Test die normalen HPA-Grenzen wiederherstellen: `kubectl -n zendo patch hpa waf -p '{\"spec\":{\"minReplicas\":2}}'` (der HPA skaliert dann schrittweise herunter; alternativ `kubectl apply -f k8s/security/waf.yaml`, das den HPA wieder auf 2–8 setzt, ohne die laufenden Pods sofort zu kürzen). Das binäre, ausschließlich gehashte Ingestion-Format wird auf `/api/submissions` von der WAF nur anhand der Header geprüft; Request-Body-Prüfung ist dort zur Streaming-Unterstützung gezielt deaktiviert. Die vollständigen CRS-Inhaltsregeln bleiben auf Workspace, Berichten und übrigen Routen aktiv.
 
 Lokale vollständige Matrix ohne Windows-Portforward als zusätzlichen Engpass:
 

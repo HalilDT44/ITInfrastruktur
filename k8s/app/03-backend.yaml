@@ -13,7 +13,8 @@ metadata:
     tier: backend
   namespace: zendo
 spec:
-  replicas: 2
+  # Kein replicas-Feld: Die Replikatzahl verwaltet allein der HPA (k8s/app/07-hpa.yaml, 2–8).
+  # Sonst setzt jedes kubectl apply eine hochskalierte API sofort auf den Manifestwert zurück.
   selector:
     matchLabels:
       app.kubernetes.io/name: api

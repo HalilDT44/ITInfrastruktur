@@ -60,7 +60,12 @@ for o in objects:
                 if ns=='zendo': assert service['name']=='waf','WAF bypass'
         for tls in s['tls']: assert (ns,tls['secretName']) in external_secrets
         if ns=='zendo': get('Middleware',ns,'security-headers')
-for name in ['web','api','waf']: assert get('Deployment','zendo',name)['spec']['replicas']>=2
+assert get('Deployment','zendo','web')['spec']['replicas']>=2
+# HPA-verwaltete Deployments: kein replicas-Feld (sonst überschreibt jedes apply den HPA), HPA-Minimum >= 2.
+for name in ['api','waf']:
+    assert 'replicas' not in get('Deployment','zendo',name)['spec'], f'{name}: replicas fights HPA'
+    hpa=get('HorizontalPodAutoscaler','zendo',name)['spec']
+    assert hpa['scaleTargetRef']=={'apiVersion':'apps/v1','kind':'Deployment','name':name} and hpa['minReplicas']>=2,name
 api=get('Deployment','zendo','api')['spec']
 assert api['strategy']['rollingUpdate']['maxUnavailable']==0
 assert get('StatefulSet','zendo','db')['spec']['replicas']==1

@@ -39,7 +39,8 @@ metadata:
     tier: edge
   namespace: zendo
 spec:
-  replicas: 2
+  # Kein replicas-Feld: Die Replikatzahl verwaltet allein der HPA unten (2–8).
+  # Sonst setzt jedes kubectl apply eine hochskalierte WAF sofort auf den Manifestwert zurück.
   selector:
     matchLabels:
       app.kubernetes.io/name: waf
