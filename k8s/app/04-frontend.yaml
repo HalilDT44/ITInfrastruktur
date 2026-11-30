@@ -30,7 +30,7 @@ spec:
         fsGroup: 101
       containers:
       - name: web
-        image: ghcr.io/halildt44/zendo-web:1.0.0
+        image: ghcr.io/halildt44/zendo-web:1.0.1
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
