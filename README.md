@@ -42,16 +42,16 @@ Die Manifeste liegen nach Komponenten getrennt unter `k8s/`:
 
 ### 1. Images bereitstellen
 
-**Gruppencluster:** Images unter einem unveränderlichen Versions-Tag in eine für alle Nodes erreichbare Registry laden (Präfix `ghcr.io/GRUPPE` ersetzen):
+**Gruppencluster:** Images unter einem unveränderlichen Versions-Tag in die für alle Nodes erreichbare Registry `ghcr.io/halildt44` laden:
 
 ```powershell
-docker build -t ghcr.io/GRUPPE/zendo-web:1.0.0 frontend
-docker build -t ghcr.io/GRUPPE/zendo-api:1.0.1 backend
-docker push ghcr.io/GRUPPE/zendo-web:1.0.0
-docker push ghcr.io/GRUPPE/zendo-api:1.0.1
+docker build -t ghcr.io/halildt44/zendo-web:1.0.0 frontend
+docker build -t ghcr.io/halildt44/zendo-api:1.0.1 backend
+docker push ghcr.io/halildt44/zendo-web:1.0.0
+docker push ghcr.io/halildt44/zendo-api:1.0.1
 ```
 
-Danach die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.yaml` und `k8s/monitoring/alerting.yaml` (Notifier) auf `ghcr.io/GRUPPE/…` umstellen. Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public*) oder clusterseitig ImagePullSecrets erhalten. Alle Container verwenden `imagePullPolicy: IfNotPresent`: Mit Registry wird das Image einmal gezogen, im lokalen k3d werden die importierten Images direkt verwendet.
+Die `image:`-Felder in `k8s/app/03-backend.yaml`, `k8s/app/04-frontend.yaml` und `k8s/monitoring/alerting.yaml` (Notifier) verweisen bereits auf `ghcr.io/halildt44/…`. Die Registry muss öffentlich lesbar sein (ghcr: Package-Sichtbarkeit auf *Public*) oder clusterseitig ImagePullSecrets erhalten. Alle Container verwenden `imagePullPolicy: IfNotPresent`: Mit Registry wird das Image einmal gezogen, im lokalen k3d werden die importierten Images direkt verwendet.
 
 **Lokaler k3d-Testcluster ohne Registry:**
 
@@ -61,7 +61,9 @@ kubectl config current-context
 docker build -t zendo-web:1.0.0 frontend
 docker build -t zendo-api:1.0.0 backend
 docker tag zendo-api:1.0.0 zendo-api:1.0.1
-k3d image import zendo-web:1.0.0 zendo-api:1.0.0 zendo-api:1.0.1 -c zendo-validation
+docker tag zendo-web:1.0.0 ghcr.io/halildt44/zendo-web:1.0.0
+docker tag zendo-api:1.0.0 ghcr.io/halildt44/zendo-api:1.0.1
+k3d image import zendo-web:1.0.0 zendo-api:1.0.0 zendo-api:1.0.1 ghcr.io/halildt44/zendo-web:1.0.0 ghcr.io/halildt44/zendo-api:1.0.1 -c zendo-validation
 docker exec k3d-zendo-validation-serverlb sh -ec "sed -i 's@worker_connections .*;@worker_connections 8192;@' /etc/confd/templates/nginx.tmpl /etc/nginx/nginx.conf; nginx -t; nginx -s reload"
 ```
 
@@ -130,13 +132,14 @@ curl.exe -k -X POST https://zendo.local/api/reports/generate -H "Content-Type: a
 
 ```mermaid
 flowchart TB
-  Client[Client HTTPS] --> T["kube-system: Traefik / websecure"]
+  Client["Client HTTPS\nzendo.local / grafana.zendo.local"] --> T["kube-system: Traefik / websecure"]
+  REG[("ghcr.io/halildt44\nzendo-web, zendo-api")]
   subgraph app[Namespace zendo]
     I["Ingress zendo: / → waf:8080\nSecret zendo-tls"] --> WS["ClusterIP waf:8080"]
-    WS --> W["Deployment waf ×2\nowasp/modsecurity-crs:4.31.0-nginx-202611280911"]
+    WS --> W["Deployment waf ×2–8 (HPA)\nowasp/modsecurity-crs:4.31.0-nginx-202611280911"]
     W --> FS["ClusterIP web:8080"]
-    %% WAF: 2–8 Replikate per HPA --> F["Deployment web ×2\nzendo-web:1.0.0"]
-    F --> AS["ClusterIP api:8000"] --> A["Deployment api ×2–8\nzendo-api:1.0.1"]
+    FS --> F["Deployment web ×2\nghcr.io/halildt44/zendo-web:1.0.0"]
+    F --> AS["ClusterIP api:8000"] --> A["Deployment api ×2–8 (HPA)\nghcr.io/halildt44/zendo-api:1.0.1"]
     A --> DS["ClusterIP db:5432"] --> D["StatefulSet db ×1\npostgres:17-alpine"]
     D --> PVC[(PVC db-data)]
     B["CronJob backup\npostgres:17-alpine"] --> DS
@@ -151,24 +154,29 @@ flowchart TB
   end
   T --> I
   subgraph mon[Namespace monitoring]
+    GI["Ingress grafana.zendo.local → grafana:3000\nSecret grafana-tls"] --> G
     P["Deployment prometheus\nprom/prometheus:v3.7.3\nClusterIP :9090 + PVC prometheus-data"]
     G["Deployment grafana\ngrafana/grafana:12.2.1\nClusterIP :3000 + PVC grafana-data"] --> P
     K["Deployment kube-state-metrics\nregistry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0\nClusterIP :8080"]
     P --> K
     P --> AM["Deployment alertmanager\nprom/alertmanager:v0.28.1\nClusterIP :9093 + PVC alertmanager-data"]
-    AM --> N["Deployment notifier\nzendo-api:1.0.1 / notify.py\nClusterIP :8080"]
-    MC["ConfigMaps prometheus-config, grafana-config,\ngrafana-dashboard, notifier-code\nSecrets grafana-secret, grafana-tls"] -.-> P
+    AM --> N["Deployment notifier\nghcr.io/halildt44/zendo-api:1.0.1 / notify.py\nClusterIP :8080"]
+    MC["ConfigMaps prometheus-config, grafana-config,\ngrafana-dashboard, notifier-code\nSecret grafana-secret"] -.-> P
     MC -.-> G
     MC -.-> AM
     MC -.-> N
-    MNP["Default-deny Ingress\nGrafana→Prometheus→KSM/Alertmanager\nAlertmanager→Notifier erlaubt"]
+    MNP["Default-deny Ingress\nTraefik→Grafana, Grafana→Prometheus→KSM/Alertmanager\nAlertmanager→Notifier erlaubt"]
   end
+  T --> GI
+  REG -.->|Image-Pull| F
+  REG -.->|Image-Pull| A
+  REG -.->|Image-Pull| N
   P -->|NetworkPolicy erlaubt :8000| A
   P --> Kubelet[Kubernetes API / Kubelet cAdvisor]
   P -->|Scrape| T
 ```
 
-Alle Services sind ClusterIP. Für den Gruppencluster werden die eigenen Images mit Registrypräfix in den Manifesten eingetragen (Abschnitt „1. Images bereitstellen“). Das WAF-Image ist auf den getesteten Tag `4.31.0-nginx-202611280911` fixiert, damit ein neuer Pull keine ungetestete Version bringt. Zusätzlich referenziert die WAF die ConfigMap waf-config für Streaming und die gezielte Ingestion-Ausnahme. Externe Webhooks verlassen ausschließlich die Monitoring-Schicht. Monitoring hat Zugriff auf Cluster-Metriken über ein lesendes ServiceAccount/RBAC.
+Alle Services sind ClusterIP. Die eigenen Images (Web, API, Notifier) liegen unter `ghcr.io/halildt44/…` und sind in den Manifesten eingetragen (Abschnitt „1. Images bereitstellen“). Das WAF-Image ist auf den getesteten Tag `4.31.0-nginx-202611280911` fixiert, damit ein neuer Pull keine ungetestete Version bringt. Zusätzlich referenziert die WAF die ConfigMap waf-config für Streaming und die gezielte Ingestion-Ausnahme. Externe Webhooks verlassen ausschließlich die Monitoring-Schicht. Monitoring hat Zugriff auf Cluster-Metriken über ein lesendes ServiceAccount/RBAC.
 
 ## Diagramm 2: Abhängigkeiten und Resilienz
 
@@ -184,6 +192,7 @@ flowchart LR
   L -->|Neustart| D
   DC[Deployment-/StatefulSet-Controller] -->|ersetzt verlorene Pods| R
   P[Prometheus + kube-state-metrics] -->|Ausfall / Restart / Limits| AM[Alertmanager → Notifier oder externer Webhook]
+  REG[(ghcr.io)] -.->|Image-Pull bei Neustart/Rollout| DC
 ```
 
 Start-Reihenfolge DB → API → Web → WAF: Die API versucht beim Start bis zu 60-mal im Abstand von 2 s, PostgreSQL zu erreichen (`backend/main.py`, `lifespan`); die Startup-Probe gewährt bis zu 300 s. Danach legt die API die Tabellen an und wird erst nach erfolgreicher Initialisierung *ready*. Web und WAF erhalten über ihre Services nur bereite Pods. Spätere DB-Neustarts fängt die Wiederholungsschleife im Backend ab. Nginx behält bei API-Ausfall die statische Oberfläche erreichbar; fehlgeschlagene API-Requests werden sichtbar gemeldet. Startup-Probe gewährt der API Initialisierungszeit. Readiness nimmt einen Pod aus dem Load Balancing; Liveness startet einen hängenden Prozess neu. DB-Liveness prüft den Prozess mit pg_isready, DB-Readiness führt authentifiziert SQL aus. Web-Liveness liefert einen Prozessstatus, Readiness prüft index.html. Monitoring nutzt jeweils Health- und Ready-Endpunkte; Grafana TCP vs. DB-Health.
@@ -229,7 +238,7 @@ Web, API und WAF starten mit zwei Replikaten. API und WAF skaliert je ein HPA CP
 Hinweis: Die Deployments von API und WAF setzen zusätzlich `replicas: 2`. Ein erneutes `kubectl apply` dieser Dateien setzt eine hochskalierte Replikatzahl daher sofort auf 2 zurück; unter Last stattdessen nur die geänderte Ressource anwenden bzw. den HPA anpassen (`docs/testergebnisse.md`, Nebenbefund).
 
 ```powershell
-kubectl -n zendo set image deployment/api api=ghcr.io/GRUPPE/zendo-api:1.0.1
+kubectl -n zendo set image deployment/api api=ghcr.io/halildt44/zendo-api:1.0.1
 kubectl -n zendo rollout status deployment/api --timeout=300s
 kubectl -n zendo rollout history deployment/api
 kubectl -n zendo rollout undo deployment/api

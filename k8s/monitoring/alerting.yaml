@@ -203,7 +203,7 @@ spec:
         fsGroup: 10001
       containers:
       - name: notifier
-        image: zendo-api:1.0.1
+        image: ghcr.io/halildt44/zendo-api:1.0.1
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080

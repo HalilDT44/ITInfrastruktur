@@ -6,7 +6,7 @@ Stand: **29.11.2026**. Erneute Abnahme nach der Aufteilung der Manifeste in `k8s
 
 Lokaler, isolierter k3d-Cluster `zendo-validation` (k3d v5.9.0, ein Server, ein Agent), Docker Desktop mit 16 CPUs und ca. 7,5 GiB RAM, kubectl v1.34.1, Windows 11. Ingress per Loadbalancer auf `https://zendo.local:8443`, selbstsigniertes Zertifikat. Images lokal gebaut und importiert (`zendo-web:1.0.0`, `zendo-api:1.0.0` und `zendo-api:1.0.1`). Secrets nach README, Abschnitt „Kubernetes starten“ → „2. Secrets anlegen“.
 
-Die Ergebnisse gelten für diese Umgebung; auf dem Gruppencluster ist nach Image-Push eine erneute Abnahme erforderlich.
+Die Messwerte gelten für diese Umgebung. Am 30.11.2026 lief der Stack zusätzlich auf dem Gruppencluster mit den öffentlichen Images aus `ghcr.io/halildt44` (Aufruf über https://zendo.local).
 
 ## Ergebnisse
 
@@ -91,7 +91,6 @@ Rohdaten beider Läufe: `*-limit1024.json` und `*-limit8192.json`.
 
 ## Offene Punkte
 
-- **Images in ghcr** und **Abnahme auf dem Gruppencluster** (Bewertungskriterien, Abschnitt „Anforderungen“).
 - **`replicas: 2` neben einem HPA** in `k8s/app/03-backend.yaml` und `k8s/security/waf.yaml`: siehe Nebenbefund oben. Bewusst nicht geändert, weil ohne `replicas` jeder Neustart zunächst mit einem Pod beginnt, bis der HPA nachzieht; die Änderung bräuchte einen eigenen Test.
 - **WAF-Fremdimage:** Trivy meldet im OWASP-Image eine kritische libxml2-Lücke (CVE-2026-6653) ohne verfügbaren Fix. Das Kriterium betrifft die eigenen Images (0 kritisch); für die WAF ist ein neueres Upstream-Image abzuwarten und vor der Abgabe erneut zu prüfen.
 - Sicherheitsscan der eigenen Images vor der Abgabe wiederholen (`./scripts/scan.ps1`).
